@@ -1,0 +1,2407 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Painel de Controle — Cronograma de Produção</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <!-- PapaParse (CSV) -->
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <!-- SheetJS (Excel) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@0.378.0/dist/umd/lucide.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              100: '#ccfbf1',
+              500: '#14b8a6',
+              600: '#0d9488',
+              700: '#0f766e',
+              800: '#115e59',
+              900: '#134e4a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+    }
+    /* Custom scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+  <!-- Toast Notification Container -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Top Header -->
+  <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-[1600px] mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <button id="btn-toggle-sidebar" class="lg:hidden p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition" title="Filtros">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+        </button>
+        <div class="bg-brand-600 p-2 rounded-xl shadow-inner">
+          <i data-lucide="factory" class="w-6 h-6 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight leading-tight">Painel de Controle — Cronograma de Produção</h1>
+          <p class="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
+            <span>Base ativa: <strong id="header-source-name" class="text-slate-200 font-medium">cronograma_producao_2026-11-18 (1).csv</strong></span>
+            <span>•</span>
+            <span>Total na base: <strong id="header-total-base" class="text-brand-400 font-semibold">0</strong> registros</span>
+          </p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <button id="btn-open-new-product" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-semibold shadow-sm transition cursor-pointer">
+          <i data-lucide="plus-circle" class="w-4 h-4"></i>
+          <span>+ Novo Produto / Ordem</span>
+        </button>
+        <button id="btn-open-import" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs sm:text-sm font-medium shadow-sm transition cursor-pointer">
+          <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+          <span>Importar CSV</span>
+        </button>
+        <button id="btn-restore-default" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs sm:text-sm font-medium transition cursor-pointer" title="Restaurar base original">
+          <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+          <span class="hidden sm:inline">Base Original</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <div class="flex-1 max-w-[1600px] w-full mx-auto flex relative">
+
+    <!-- Mobile Backdrop -->
+    <div id="sidebar-backdrop" class="fixed inset-0 bg-slate-900/50 z-30 hidden lg:hidden"></div>
+
+    <!-- Sidebar Filters -->
+    <aside id="sidebar-filters" class="fixed lg:static inset-y-0 left-0 z-40 w-80 bg-white border-r border-slate-200 shadow-xl lg:shadow-none transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-in-out flex flex-col max-h-screen lg:max-h-[calc(100vh-64px)] lg:sticky lg:top-16">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70">
+        <div class="flex items-center gap-2 font-semibold text-slate-800 text-sm">
+          <i data-lucide="filter" class="w-4 h-4 text-brand-700"></i>
+          <span>Filtros Dinâmicos</span>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btn-reset-filters" class="text-xs font-medium text-brand-700 hover:text-brand-800 bg-brand-50 hover:bg-brand-100 px-2.5 py-1 rounded-lg transition cursor-pointer">
+            Resetar Filtros
+          </button>
+          <button id="btn-close-sidebar" class="lg:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-200">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-5 flex-1 text-sm">
+        <!-- Quick Search -->
+        <div>
+          <label for="filter-search" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">Busca Rápida</label>
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+            <input type="text" id="filter-search" placeholder="Material, Item, Obs, Contrato, ID..." class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-brand-500 focus:bg-white transition" />
+          </div>
+        </div>
+
+        <!-- Condição Filter -->
+        <div class="border-t border-slate-100 pt-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Condição</span>
+            <div class="space-x-1.5 text-[11px]">
+              <button type="button" data-select-all="condicao" class="text-brand-700 hover:underline font-medium">Todos</button>
+              <span class="text-slate-300">|</span>
+              <button type="button" data-clear-all="condicao" class="text-slate-500 hover:underline">Limpar</button>
+            </div>
+          </div>
+          <div id="filter-condicao-list" class="space-y-1.5 max-h-36 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Etapa / Atividade Filter -->
+        <div class="border-t border-slate-100 pt-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Etapa / Atividade</span>
+            <div class="space-x-1.5 text-[11px]">
+              <button type="button" data-select-all="atividade" class="text-brand-700 hover:underline font-medium">Todos</button>
+              <span class="text-slate-300">|</span>
+              <button type="button" data-clear-all="atividade" class="text-slate-500 hover:underline">Limpar</button>
+            </div>
+          </div>
+          <div id="filter-atividade-list" class="space-y-1.5 max-h-44 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Responsáveis Filter -->
+        <div class="border-t border-slate-100 pt-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Responsáveis</span>
+            <div class="space-x-1.5 text-[11px]">
+              <button type="button" data-select-all="responsaveis" class="text-brand-700 hover:underline font-medium">Todos</button>
+              <span class="text-slate-300">|</span>
+              <button type="button" data-clear-all="responsaveis" class="text-slate-500 hover:underline">Limpar</button>
+            </div>
+          </div>
+          <div id="filter-responsaveis-list" class="space-y-1.5 max-h-44 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Prioridade Range -->
+        <div class="border-t border-slate-100 pt-4">
+          <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Faixa de Prioridade (Prio)</span>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="text-[11px] text-slate-500 block mb-0.5">Mínima</label>
+              <input type="number" id="filter-prio-min" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-500 block mb-0.5">Máxima</label>
+              <input type="number" id="filter-prio-max" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Período (Data Início / Término) -->
+        <div class="border-t border-slate-100 pt-4 pb-4">
+          <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Período (Início — Término)</span>
+          <div class="space-y-2">
+            <div>
+              <label class="text-[11px] text-slate-500 block mb-0.5">Data Início (a partir de)</label>
+              <input type="date" id="filter-date-start" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+            <div>
+              <label class="text-[11px] text-slate-500 block mb-0.5">Data Término (até)</label>
+              <input type="date" id="filter-date-end" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-xl text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 min-w-0 p-4 sm:p-6 space-y-6">
+
+      <!-- KPI Cards Grid -->
+      <section class="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+        <!-- KPI 1 -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wide">Tarefas Filtradas</span>
+            <span class="p-1.5 rounded-lg bg-slate-100 text-slate-700"><i data-lucide="list-checks" class="w-4 h-4"></i></span>
+          </div>
+          <div>
+            <div id="kpi-total-tarefas" class="text-2xl font-bold text-slate-900">0</div>
+            <p id="kpi-total-sub" class="text-[11px] text-slate-500 mt-0.5">de 0 na base</p>
+          </div>
+        </div>
+
+        <!-- KPI 2 -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wide">Materiais Únicos</span>
+            <span class="p-1.5 rounded-lg bg-sky-50 text-sky-600"><i data-lucide="layers" class="w-4 h-4"></i></span>
+          </div>
+          <div>
+            <div id="kpi-materiais-unicos" class="text-2xl font-bold text-slate-900">0</div>
+            <p class="text-[11px] text-slate-500 mt-0.5">códigos distintos</p>
+          </div>
+        </div>
+
+        <!-- KPI 3 -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wide">Qtd. Total Peças</span>
+            <span class="p-1.5 rounded-lg bg-indigo-50 text-indigo-600"><i data-lucide="package" class="w-4 h-4"></i></span>
+          </div>
+          <div>
+            <div id="kpi-qtd-pecas" class="text-2xl font-bold text-slate-900">0</div>
+            <p class="text-[11px] text-slate-500 mt-0.5">unidades programadas</p>
+          </div>
+        </div>
+
+        <!-- KPI 4 -->
+        <div class="bg-white rounded-2xl p-4 border border-red-200/80 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wide text-red-700">Em Atraso</span>
+            <span class="p-1.5 rounded-lg bg-red-50 text-red-600"><i data-lucide="alert-triangle" class="w-4 h-4"></i></span>
+          </div>
+          <div>
+            <div class="flex items-baseline gap-2">
+              <span id="kpi-atraso-qtd" class="text-2xl font-bold text-red-600">0</span>
+              <span id="kpi-atraso-pct" class="text-xs font-semibold px-1.5 py-0.5 rounded-md bg-red-100 text-red-700">0.0%</span>
+            </div>
+            <p class="text-[11px] text-slate-500 mt-0.5">status ATRASO</p>
+          </div>
+        </div>
+
+        <!-- KPI 5 -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wide">Duração Média</span>
+            <span class="p-1.5 rounded-lg bg-amber-50 text-amber-600"><i data-lucide="clock" class="w-4 h-4"></i></span>
+          </div>
+          <div>
+            <div id="kpi-duracao-media" class="text-2xl font-bold text-slate-900">0.0 d</div>
+            <p class="text-[11px] text-slate-500 mt-0.5">dias por atividade</p>
+          </div>
+        </div>
+
+        <!-- KPI 6 -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200/80 shadow-sm flex flex-col justify-between">
+          <div class="flex items-center justify-between text-slate-500 mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wide">Progresso Médio</span>
+            <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="trending-up" class="w-4 h-4"></i></span>
+          </div>
+          <div>
+            <div id="kpi-progresso-medio" class="text-2xl font-bold text-emerald-700">0.0%</div>
+            <div class="w-full bg-slate-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+              <div id="kpi-progresso-bar" class="bg-emerald-500 h-1.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Navigation Tabs -->
+      <div class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div class="border-b border-slate-200 px-4 sm:px-6 bg-slate-50/60 flex flex-wrap items-center justify-between gap-2">
+          <nav class="flex space-x-1 sm:space-x-2 -mb-px overflow-x-auto" aria-label="Tabs">
+            <button data-tab="dashboards" class="tab-btn active-tab inline-flex items-center gap-2 py-3.5 px-4 border-b-2 border-brand-600 text-brand-700 font-semibold text-xs sm:text-sm whitespace-nowrap cursor-pointer">
+              <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+              <span>Dashboards Analíticos</span>
+            </button>
+            <button data-tab="prioridades" class="tab-btn inline-flex items-center gap-2 py-3.5 px-4 border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300 font-medium text-xs sm:text-sm whitespace-nowrap cursor-pointer">
+              <i data-lucide="layers" class="w-4 h-4"></i>
+              <span>Agrupado por Prioridade</span>
+            </button>
+            <button data-tab="gantt" class="tab-btn inline-flex items-center gap-2 py-3.5 px-4 border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300 font-medium text-xs sm:text-sm whitespace-nowrap cursor-pointer">
+              <i data-lucide="gantt-chart" class="w-4 h-4"></i>
+              <span>Cronograma (Gantt)</span>
+            </button>
+            <button data-tab="tabela" class="tab-btn inline-flex items-center gap-2 py-3.5 px-4 border-b-2 border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300 font-medium text-xs sm:text-sm whitespace-nowrap cursor-pointer">
+              <i data-lucide="table" class="w-4 h-4"></i>
+              <span>Tabela Detalhada & Exportação</span>
+            </button>
+          </nav>
+
+          <!-- Quick Export Actions on Header Bar -->
+          <div class="flex items-center gap-2 py-2">
+            <button id="btn-export-csv-top" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer">
+              <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-brand-700"></i>
+              <span>CSV (;)</span>
+            </button>
+            <button id="btn-export-xlsx-top" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>
+              <span>Excel (.xlsx)</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 1: DASHBOARDS ANALÍTICOS -->
+        <div id="tab-dashboards" class="tab-panel p-4 sm:p-6 space-y-6">
+          <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- Chart 1: Etapas -->
+            <div class="lg:col-span-2 bg-slate-50/70 rounded-2xl border border-slate-200 p-4 flex flex-col">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-800">Tarefas por Etapa / Atividade e Condição</h3>
+                  <p class="text-[11px] text-slate-500">Distribuição operacional por estágio de produção</p>
+                </div>
+              </div>
+              <div class="relative h-72 w-full">
+                <canvas id="chart-etapa"></canvas>
+              </div>
+            </div>
+
+            <!-- Chart 2: Condição -->
+            <div class="bg-slate-50/70 rounded-2xl border border-slate-200 p-4 flex flex-col">
+              <div class="mb-3">
+                <h3 class="text-sm font-bold text-slate-800">Status Geral (Condição)</h3>
+                <p class="text-[11px] text-slate-500">Proporção de atividades no filtro atual</p>
+              </div>
+              <div class="relative h-72 w-full flex items-center justify-center">
+                <canvas id="chart-condicao"></canvas>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <!-- Chart 3: Responsáveis -->
+            <div class="bg-slate-50/70 rounded-2xl border border-slate-200 p-4 flex flex-col">
+              <div class="mb-3">
+                <h3 class="text-sm font-bold text-slate-800">Carga de Trabalho por Responsável</h3>
+                <p class="text-[11px] text-slate-500">Comparativo entre quantidade de tarefas e dias totais alocados</p>
+              </div>
+              <div class="relative h-72 w-full">
+                <canvas id="chart-responsavel"></canvas>
+              </div>
+            </div>
+
+            <!-- Chart 4: Linha do Tempo -->
+            <div class="bg-slate-50/70 rounded-2xl border border-slate-200 p-4 flex flex-col">
+              <div class="flex items-center justify-between gap-2 mb-3">
+                <div>
+                  <h3 class="text-sm font-bold text-slate-800">Volume de Atividades por Período de Início</h3>
+                  <p class="text-[11px] text-slate-500">Cronograma de entrada de ordens</p>
+                </div>
+                <select id="chart-tempo-agrupamento" class="px-2.5 py-1 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-500">
+                  <option value="month">Por Mês</option>
+                  <option value="week">Por Semana</option>
+                </select>
+              </div>
+              <div class="relative h-72 w-full">
+                <canvas id="chart-tempo"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: AGRUPADO POR PRIORIDADE -->
+        <div id="tab-prioridades" class="tab-panel hidden p-4 sm:p-6 space-y-4">
+          <div class="bg-slate-50 rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-prio-sort-toggle" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold transition cursor-pointer">
+                <i data-lucide="arrow-up-down" class="w-3.5 h-3.5 text-brand-700"></i>
+                <span id="prio-sort-label">Ordem: Crescente (1 → N)</span>
+              </button>
+              <button id="btn-prio-expand-all" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold transition cursor-pointer">
+                <i data-lucide="chevrons-down" class="w-3.5 h-3.5 text-slate-600"></i>
+                <span>Expandir Todos</span>
+              </button>
+              <button id="btn-prio-collapse-all" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-xs font-semibold transition cursor-pointer">
+                <i data-lucide="chevrons-up" class="w-3.5 h-3.5 text-slate-600"></i>
+                <span>Recolher Todos</span>
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-prio-normalize-seq" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold transition cursor-pointer" title="Renumera os grupos existentes sequencialmente sem lacunas">
+                <i data-lucide="list-ordered" class="w-3.5 h-3.5"></i>
+                <span>Reordenar Sequencialmente (1, 2, 3...)</span>
+              </button>
+              <button id="btn-open-new-product-tab" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+                <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                <span>Novo Produto</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between text-xs text-slate-500 px-1">
+            <span>Exibindo <strong id="prio-groups-count" class="text-slate-800">0</strong> grupos de prioridade nos filtros atuais.</span>
+            <span>Use as setas <strong>⬆️ / ⬇️</strong> para trocar posição com o vizinho ou digite o novo número do grupo.</span>
+          </div>
+
+          <div id="priority-groups-container" class="space-y-3"></div>
+        </div>
+
+        <!-- TAB 3: CRONOGRAMA VISUAL (GANTT) -->
+        <div id="tab-gantt" class="tab-panel hidden p-4 sm:p-6 space-y-4">
+          <div class="bg-slate-50 rounded-2xl border border-slate-200 p-4 flex flex-wrap items-end justify-between gap-4">
+            <div class="flex-1 min-w-[240px]">
+              <label for="gantt-material-select" class="block text-xs font-semibold text-slate-700 mb-1">Filtrar Material Específico</label>
+              <select id="gantt-material-select" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                <option value="__ALL__">Todos os Materiais (ordenados por Prioridade)</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="gantt-limit-select" class="block text-xs font-semibold text-slate-700 mb-1">Qtd. Materiais Exibidos</label>
+              <select id="gantt-limit-select" class="px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium text-slate-800 focus:ring-2 focus:ring-brand-500 focus:outline-none">
+                <option value="15">15 materiais</option>
+                <option value="30" selected>30 materiais</option>
+                <option value="60">60 materiais</option>
+                <option value="999">Todos</option>
+              </select>
+            </div>
+
+            <div>
+              <span class="block text-xs font-semibold text-slate-700 mb-1">Colorir Barras por</span>
+              <div class="inline-flex rounded-xl bg-white border border-slate-300 p-0.5">
+                <button type="button" data-gantt-color="Atividade" class="gantt-color-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 text-white transition cursor-pointer">Etapa / Atividade</button>
+                <button type="button" data-gantt-color="Condicao" class="gantt-color-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">Condição</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Legend -->
+          <div id="gantt-legend" class="flex flex-wrap items-center gap-3 text-xs px-1"></div>
+
+          <!-- Gantt Container -->
+          <div id="gantt-container" class="border border-slate-200 rounded-2xl overflow-x-auto bg-white"></div>
+        </div>
+
+        <!-- TAB 4: TABELA, EDIÇÃO & EXPORTAÇÃO -->
+        <div id="tab-tabela" class="tab-panel hidden p-4 sm:p-6 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3.5 rounded-2xl border border-slate-200">
+            <div class="flex items-center gap-2 text-xs text-slate-600">
+              <i data-lucide="info" class="w-4 h-4 text-brand-700 shrink-0"></i>
+              <span>Edite diretamente a <strong>Prioridade (Prio)</strong>, <strong>Progresso (%)</strong> ou <strong>Condição</strong> na tabela.</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <div class="inline-flex rounded-xl bg-white border border-slate-300 p-0.5">
+                <button type="button" data-table-view="flat" class="table-view-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 text-white transition cursor-pointer">Visualização Plana</button>
+                <button type="button" data-table-view="grouped" class="table-view-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer">Agrupada por Prioridade</button>
+              </div>
+              <button id="btn-export-csv-table" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 text-xs font-semibold shadow-sm transition cursor-pointer">
+                <i data-lucide="file-text" class="w-4 h-4 text-brand-700"></i>
+                <span>Exportar CSV (;)</span>
+              </button>
+              <button id="btn-export-xlsx-table" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+                <i data-lucide="sheet" class="w-4 h-4"></i>
+                <span>Exportar Excel (.xlsx)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Data Table -->
+          <div class="overflow-x-auto border border-slate-200 rounded-2xl">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+              <thead class="bg-slate-100 text-slate-700 font-semibold uppercase tracking-wider">
+                <tr>
+                  <th data-sort="ID" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">ID <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Prio" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Prio <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Material" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Material <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Item" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Item <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Qtd" class="sort-th px-3 py-3 text-right cursor-pointer hover:bg-slate-200/70 select-none">Qtd <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Atividade" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Atividade <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Responsaveis" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Responsáveis <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Progresso (%)" class="sort-th px-3 py-3 text-center cursor-pointer hover:bg-slate-200/70 select-none">Progresso (%) <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Inicio" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Início <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Duracao (Dias)" class="sort-th px-3 py-3 text-right cursor-pointer hover:bg-slate-200/70 select-none">Dias <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Termino" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Término <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Contrato" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Contrato <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Obs" class="sort-th px-3 py-3 text-left cursor-pointer hover:bg-slate-200/70 select-none">Obs <span class="sort-icon text-slate-400">↕</span></th>
+                  <th data-sort="Condicao" class="sort-th px-3 py-3 text-center cursor-pointer hover:bg-slate-200/70 select-none">Condição <span class="sort-icon text-slate-400">↕</span></th>
+                </tr>
+              </thead>
+              <tbody id="table-body" class="divide-y divide-slate-200 bg-white"></tbody>
+            </table>
+          </div>
+
+          <!-- Pagination Controls -->
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-slate-600">
+            <div class="flex items-center gap-2">
+              <span>Exibindo <strong id="page-info-range">0–0</strong> de <strong id="page-info-total">0</strong> registros</span>
+              <select id="table-page-size" class="px-2 py-1 bg-white border border-slate-300 rounded-lg font-medium">
+                <option value="20">20 / pág</option>
+                <option value="50" selected>50 / pág</option>
+                <option value="100">100 / pág</option>
+                <option value="250">250 / pág</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-prev-page" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-medium cursor-pointer">Anterior</button>
+              <span id="page-indicator" class="px-2.5 font-semibold text-slate-800">Página 1 de 1</span>
+              <button id="btn-next-page" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-medium cursor-pointer">Próxima</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Import CSV Modal -->
+  <div id="import-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full overflow-hidden">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <i data-lucide="file-up" class="w-5 h-5 text-brand-400"></i>
+          <h2 class="text-base font-bold">Importar Dados CSV</h2>
+        </div>
+        <button id="btn-close-import" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-5 text-sm">
+        <div>
+          <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Selecione o arquivo (.csv)</label>
+          <label for="csv-file-input" class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-slate-300 hover:border-brand-500 rounded-2xl bg-slate-50 hover:bg-brand-50/30 cursor-pointer transition p-4 text-center">
+            <i data-lucide="upload" class="w-7 h-7 text-brand-600 mb-2"></i>
+            <span id="csv-file-label" class="text-xs font-medium text-slate-700">Clique para escolher um arquivo CSV</span>
+            <span class="text-[11px] text-slate-400 mt-1">Detecção automática de separador (; ou ,) e encoding (UTF-8 / ISO-8859-1)</span>
+            <input id="csv-file-input" type="file" accept=".csv,text/csv" class="hidden" />
+          </label>
+        </div>
+
+        <div>
+          <span class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-2">Modo de Importação</span>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="flex items-center gap-2.5 p-3 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/40">
+              <input type="radio" name="import-mode" value="replace" checked class="text-brand-600 focus:ring-brand-500" />
+              <div>
+                <div class="text-xs font-bold text-slate-800">Substituir base</div>
+                <div class="text-[11px] text-slate-500">Sobrescreve os dados atuais</div>
+              </div>
+            </label>
+            <label class="flex items-center gap-2.5 p-3 border border-slate-200 rounded-xl cursor-pointer hover:bg-slate-50 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50/40">
+              <input type="radio" name="import-mode" value="append" class="text-brand-600 focus:ring-brand-500" />
+              <div>
+                <div class="text-xs font-bold text-slate-800">Anexar à base</div>
+                <div class="text-[11px] text-slate-500">Soma aos registros atuais</div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+        <button id="btn-cancel-import" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Cancelar</button>
+        <button id="btn-confirm-import" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold shadow-sm cursor-pointer">Processar e Carregar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Novo Produto / Ordem Modal -->
+  <div id="new-product-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-3xl w-full overflow-hidden my-auto">
+      <div class="px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="bg-emerald-600 p-1.5 rounded-lg">
+            <i data-lucide="package-plus" class="w-5 h-5 text-white"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold">Adicionar Novo Produto / Ordem de Produção</h2>
+            <p class="text-[11px] text-slate-400">Cria um novo grupo de prioridade ou adiciona etapas a um grupo existente</p>
+          </div>
+        </div>
+        <button id="btn-close-new-product" class="text-slate-400 hover:text-white p-1 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="new-product-form" class="p-6 space-y-5 text-xs max-h-[80vh] overflow-y-auto">
+        <!-- Mode toggle: New group vs Existing group -->
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+          <div class="flex items-center gap-4">
+            <label class="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+              <input type="radio" name="np-mode" value="new" checked class="text-emerald-600 focus:ring-emerald-500" />
+              <span>Novo Grupo de Prioridade</span>
+            </label>
+            <label class="inline-flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+              <input type="radio" name="np-mode" value="existing" class="text-emerald-600 focus:ring-emerald-500" />
+              <span>Adicionar a Grupo Existente</span>
+            </label>
+          </div>
+          <div id="np-existing-group-wrapper" class="hidden flex-1 min-w-[220px]">
+            <select id="np-existing-prio-select" class="w-full px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg font-medium text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:outline-none"></select>
+          </div>
+        </div>
+
+        <!-- Product Main Fields -->
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3.5">
+          <div class="sm:col-span-3">
+            <label class="block font-semibold text-slate-700 mb-1">Prioridade (Prio) *</label>
+            <input type="number" id="np-prio" required min="1" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-5">
+            <label class="block font-semibold text-slate-700 mb-1">Código do Material *</label>
+            <input type="text" id="np-material" required placeholder="Ex: CJ CAB PROD-99-01" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-700 mb-1">Qtd Peças *</label>
+            <input type="number" id="np-qtd" required min="1" value="1" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block font-semibold text-slate-700 mb-1">Condição Inicial</label>
+            <select id="np-condicao" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-800 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+              <option value="Pendente" selected>Pendente</option>
+              <option value="OK">OK</option>
+              <option value="ATRASO">ATRASO</option>
+            </select>
+          </div>
+
+          <div class="sm:col-span-12">
+            <label class="block font-semibold text-slate-700 mb-1">Descrição do Item / Produto *</label>
+            <input type="text" id="np-item" required placeholder="Ex: CJ.CAB.PROD.TFF-FC-00 11&quot;X7-1/16&quot;5M" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+
+          <div class="sm:col-span-4">
+            <label class="block font-semibold text-slate-700 mb-1">Data de Início Base *</label>
+            <input type="date" id="np-inicio" required class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block font-semibold text-slate-700 mb-1">Contrato</label>
+            <input type="text" id="np-contrato" placeholder="Ex: 4515265330" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+          <div class="sm:col-span-4">
+            <label class="block font-semibold text-slate-700 mb-1">Observação / NF / Entrega</label>
+            <input type="text" id="np-obs" placeholder="Ex: 1° ENTREGA / NF 66500" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <!-- Production Routing Stages -->
+        <div class="border-t border-slate-200 pt-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+            <div>
+              <h3 class="font-bold text-slate-800 text-xs uppercase tracking-wider">Roteiro de Etapas de Produção</h3>
+              <p class="text-[11px] text-slate-500">As datas de início e término de cada etapa são encadeadas automaticamente.</p>
+            </div>
+            <div class="space-x-2">
+              <button type="button" id="btn-np-select-all-stages" class="text-brand-700 hover:underline font-semibold cursor-pointer">Marcar todas</button>
+              <span class="text-slate-300">|</span>
+              <button type="button" id="btn-np-clear-stages" class="text-slate-500 hover:underline cursor-pointer">Desmarcar</button>
+            </div>
+          </div>
+
+          <div class="border border-slate-200 rounded-xl overflow-hidden">
+            <table class="min-w-full divide-y divide-slate-200 text-xs">
+              <thead class="bg-slate-100 text-slate-600 font-semibold">
+                <tr>
+                  <th class="px-3 py-2 text-center w-10">Criar</th>
+                  <th class="px-3 py-2 text-left">Etapa / Atividade</th>
+                  <th class="px-3 py-2 text-left">Responsáveis</th>
+                  <th class="px-3 py-2 text-center w-24">Duração (d)</th>
+                  <th class="px-3 py-2 text-right w-40">Previsão Encadeada</th>
+                </tr>
+              </thead>
+              <tbody id="np-stages-tbody" class="divide-y divide-slate-200 bg-white"></tbody>
+            </table>
+          </div>
+        </div>
+      </form>
+
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2.5">
+        <span id="np-summary-badge" class="text-xs font-medium text-slate-600">7 etapas selecionadas</span>
+        <div class="flex items-center gap-2.5">
+          <button type="button" id="btn-cancel-new-product" class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Cancelar</button>
+          <button type="submit" form="new-product-form" class="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm cursor-pointer">
+            <i data-lucide="check" class="w-4 h-4"></i>
+            <span>Criar Produto e Etapas</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. BASE DE DADOS PRÉ-CARREGADA COMPACTADA (693 REGISTROS REAIS)
+    // =========================================================================
+    window.INITIAL_DATA = {"d":["R7090136-1","REPARO SUBSEA SWIVEL 7-1/16\"","Recebimento / Desembalagem","Geoge / Silvanildo","2026-12-01","2026-12-02","0001-01-01","NF 66441","ATRASO","Teste","Cleidson","2026-12-03","2026-12-09","Inspeção de Qualidade","Marcio Santos","2026-12-12","2026-12-13","Embalagem / Faturamento / NF","2026-12-14","CJ CAB PROD-76-01","CJ.CAB.PROD.TFF-FC-OO 11\"X7-1/16\"5M","2026-01-15","4515265330","Montagem","Cleidson / Roberval / Serviços","2026-12-07","2026-12-05","Jateamento","Antonio Joval","Pintura","Jucimário","2026-12-06","CJ CAB PROD-11-01","CJ.CAB.PROD.TFF-FC-00 11\"X7-1/16\"5M DSS7","4515295985","76115-1L3G RP","CJ.SWIVEL 7-1/16\"10M ID6\" SEAL 718 PSL3G","2026-09-09","2026-09-10","2026-01-27","555731481 - IT500","ADAPT CAB-16.01","CJ ADAPTADOR TIPO PA-5SH 7-1/16\" 5000PS>","2026-04-28","4515712520","2026-12-04","CJ CAB REV-09-01","CJ.CAB.REV.PC-22 11\"5MX9-5/8\" BTC SL 2-1/16","2026-06-23","4515699096","SUS REV-02.09","SUSP.REVEST. PC-22 13-5/8\" x9-5/8\"","2026-11-11","4515265439","SUS PROD-01.02","SUS.PROD P-16 7-1/16\"x2-7/8\" EUx2-7/8","SUS PROD-08.02","SUS.PROD PC-1A 7-1/16\"x2-7/8\" EUx2-7/8","SUS PROD-09.07","SUSP. TBG.MC 1A-BP 11\" x3-1/2\" UPTBG","SUS PROD-09.01","SUSPENSOR PC- 1A-BP 7-1/16\" x2-3/8\" EU","ADAPT CAB-55.05","CJ.FLANGE ADAP.PA-4 D.EST.11\"5M13-5/8\"3M","SUS PROD-08.03","SUS.PROD PC-1A 7-1/16\"x3-1/2\" EUx3-1/2\"","SUS PROD-37.05","SUSP. TBG P-16-F 7-1/16\"X2-7/8\"-4AWG","ADAPT CAB-55.02","CJ.BRIDA ADAP.D.EST.7-1/16\"5Mx7-1/16\"3M","ADAPT CAB-73.02","CJ.FLANGE ADAPT PA-2M-EN-C 7-1/16\" 2M/3M","ADAPT CAB-116.01","ADAPTADOR PA-1 7-1/16\"5M x 3\"LP-M","ADAPT CAB-149.01","ADAPTADOR PA-3 7-1/16\"2M x 3-1/8\"2M","SUS PROD-61.03","SUSP. TBG PC-1A-F 7-1/16\"X2-7/8\"-4AWG","ADAPT CAB-95.02","BRIDA ADAP.PA-1M 7-1/16\" 2/3M D.PERF.","SUS PROD-63.02","CJ SUS.PROD PC-T-EN-C 7-1/16\"x2-7/8\"EU","SUS PROD-81.02","CJ SUS. P-16-T-EN-C 7-1/16\"x2-7/8 EU","2026-11-14","4019084","2026-09-07","2026-09-08","2026-11-27","swivel novo","2026-10-08","2026-10-09","2026-10-10","76206-1L3G RP","CJ. SWIVEL 7-1/16\" 10M ID 6\" ILT PSL3G","2026-11-16","2026-11-17","2026-11-24","2026-11-25","2026-11-26","4017910","2026-09-11","2026-09-17","2026-09-20","2026-09-21","2026-09-22","555731481 - IT800","2026-09-23","38061-0","PILOTO NM RANGE 10 - 65 PSI","4500065134","2026-12-11","SUS REV-02.04","SUSP.REVEST. PC-22 11\" x 7-5/8\"","SUS PROD-57.02","SUSP.TBG.PC-1A-EMSI-C-3L 7-1/16x3-1/2\"","4515265272","CJ CAB PROD-21-01","CJ.CAB.PROD.TFF-16-00 13-5/8\"x7-1/16\"3M","CJ CAB PROD-51-01","CJ.CAB.PROD.MCM 13-/8\"X 1\" 3M DSS 9-5/8\"","CJ CAB REV-08-01","CJ.CAB.REV.PC-22 11\"3Mx9-5/8\" BTC","CJ.CAB.REV.PC-22 11\"5MX9-5/8\" BTC SL 2-1","CJ CAB PROD-85-01","CJ.CAB.PROD.TFF-FC-00 11\"X7-1/16\"2M SL2\"","2026-12-15","2026-12-16","2026-12-17","ADAPT CAB-78.03","CJ FLANG.ADAP.PA-5SH-MS-C 9\"5Mx3-1/8\"5M>","38790-0","PILOTO HD2 RANGE 10-65 PSI (0,69 - 4,5 bar)","000656","45319-2","KIT DE SOBRESSALENTES PARA BOMBA HD2 (REF.41550-1 REV.2, 3, 4 Y 5)","SUS PROD-57.05","SUSP.TBG.PC-1A-EMSI-C-3L 9\"x3-1/2\"V.TOP","ADAPT TESTE-09.01","CJ.ADAPT TESTE PB-11AON 3-1/8 5Mx3-1/2EU","2026-12-10","1° ENTREGA","BRE CAB-01.02","CJ. BUCHA DE REDUÇÃO 7\"X5-1/2\" API 6A","4515295961","ADAPT TESTE-04","CJ TAS PB 15 - AON 2-9/16\" 3/5M X 2-7/8\"","1° ENTREGA -4515265272","2026-12-08","2026-12-19","2026-12-21","2026-12-25","2026-12-26","2026-12-28","ADAPT CAB-86.03","ADAPT.CAB.PROD.PA-1M 7-1/16\"2/3MX3\"LP AC","(Sem etapa definida)","2026-12-18","2026-12-29","2026-12-30","2026-12-31","ADAPT CAB-95-05","2026-12-22","2027-01-01","2027-01-04","2026-09-12","2026-10-23","2026-10-24","2026-10-26","555731481 - IT400","555731481 - IT600","555731481 - IT700","555731481 - IT900","2° ENTREGA - 4515265272","2° ENTREGA","2026-12-23","1º ENTREGA 11/11/26 - 2º ENTREGA A COMBINAR","2026-12-24","2027-01-05","2027-01-06","AB0100065","VALV.DE 2 VIAS TIPO H DIA.2-1/2\"NOM.","FORECAST","ADAPT CAB-143.01","CJ.FLANGE ADAPT PA-2M-EN-C 7-1/16\" 5M","JP18701250-312B","POLYPAK PARKER 18701250-312B POLYMYTE","4019790","35664-1","ESFERA VALVULA ESFERICA MOD. M3 2-1/16\"  AISI 410","4515636626","35720-2","SELO COMBINADO VALV.ESF.MOD M3 2-1/16\"  VITON 75 SH.A","35779-1","ESFERA VALVULA ESFERA  MOD M3 3-1/8\"  410 RETIFICADA / POLIDA","ESFERA VALVULA ESFERA MOD M3 3-1/8\" 410 RETIFICADA / POLIDA","4515666302","555731675 - IT180","60990-2L3","HASTE INFERIOR VG 5-1/8\" 5M COM ATUADOR HIDRAULICO HDA6-150-8 17-4PH","BUMBL-68212","ADAPT CAB-26.01","CJ. FLANGE ADAPT. PA-D 7-1/16\" 5M X 2-1/16\" 5M","4515701303","4515638896","CJ CAB REV-17-01","CJ.CAB.REV.PC-29L 20\"SLX21-1/14\"2M C/BAS","SUS PROD-08.05","SUS.PROD PC-1A 11\"x2-7/8\" EUx2-7/8\"","2027-01-13","4515118173","2027-01-15","4515370252","CJ CAB PROD-32-01","CJ.CAB.PROD.TFF-FC-60 11\"x7-1/16\"3M DSS7","CJ CAB REV-03-01","CJ.CAB.REV.PC-22 13-5/8\"3Mx13-3/8\" BTC","2027-01-20","2027-01-26","4515298946","76207-1L3G RP","CJ.SWIVEL 7-1/16\"10M ID6\" SEAL 725 PSL3G","2027-01-28","555731675","555731481 - IT1100","555731481 - IT1200","2026-12-27","37775-1","JOGO DE CHEVRON PERNO K PTFE/24%C/1%G 1","2027-01-29","SUS PROD-12.02","SUS.PROD.PC-1A-EN 7-1/16\" x2-7/8\" API EU","2027-01-30","AB0100009","KIT SOBRESS. VALV. CONTRAPRESSÃO 3\"","2027-02-01","H0130032I","ANEL DE SEGURANÇA P/ EIXO DIA.32 DIN 471 AISI 302","2027-02-16","4515620233","37530-1","CINTA GUIA 10x2 PISTAO 5\"  PTFE","53712-1","CINTA GUIA 10X2 PISTAO H12-300 PTFE","2027-02-19","2027-02-23","4019600","2027-02-24","4019590","2027-02-26","555731481 - IT1000","555731481 - IT1400","AB0100008","VALV.DE CONTRAPRESSÃO DE 2 VIAS DIA.3\"","2027-03-01","AB0100011","KIT SOBRESS. VALV. DUAS VIAS 3\"","AB0100032","KIT DE REPUESTOS VALV.DE DOS VIAS 2-1/2\"","66250-1","COTOVELO LUB FLEX 3\"FIG1502x5\"ACME STUB","65377-1","CJ.EJE CARDANICO P/INST-EXT-VR (1 V.LAT)","68207-1","FLANGE 2-1/16\" 10M x ORIF. PASSANTE","67027-1","CJ.EIXO CARD. P/INST-EXT-VR (2 V.LAT)","57351-1","CONJ. NIPLE.CONEX. 3\"WECOx3-1/2\"ACME","57970-1","FLANGE ADAPT DUP. ESTOJADO 2-1/16 10M x","E0130406","PARAF. CAB. CIL. ALLEN 3/4\" -10UNC x 3-1","E0130400","PARAF. CAB. CIL. ALLEN 3/4\"-10UNC x 5\"","67819-1","CJ ACOPLAMENTO FUSÍVEL","50949-1","BRIDA ADAPT. P/LUBRIC. LI-10 2-1/16\" 5M","ADAPT CAB-06.08","ADAPT CAB PA-4 11\" 5M X 2-9/16\" 3/5M","4515547970","CJ CAR ANC-03-01","CJ CARR.ANC. PC-22 13-5/8\"3M X 11\"5M DSS 9-5/8\"","2027-03-15","4019605","43450-22IV-01","VG MT5 4-1/16\"5M DB T-22I","2027-03-19","4515349840","2027-03-25","2027-03-26","555731675 - IT40","555731675 - IT50","555731675 - IT60","555731675 - IT70","555731481","555731481 - IT1300","555731481 - IT1500","CJ CAB PROD-100-01","CJ.CAB.PROD.TRF-FC 7-1/16\"3MX7\"BUTT","4515540056","76974-4L3G-01","VG M10TS 2-1/16\" 10M INCONEL PSL3G F-F 290mm","2027-02-02","2027-02-03","2027-04-06","2027-02-04","2027-02-05","2027-02-08","2027-02-17","2027-02-18","2027-04-26","ADAPT CAB-06.13","CJ.FLANGE ADAP.PA-4ESTOJ.13-5/8\"5Mx11\"5M","SUS REV-02.03","SUSP. REVESTIMENTO MC-22 DN 11\" x 7\"","4515699003","SUS PROD-09.02","SUS. PROD. PC-1A-BP 7-1/16\" X 2-7/8\" EU","ADAPT CAB-55.03","CJ. FLANGE ADAPT. PA-4 13-5/8\" 3M X 13-5/8\" 5M","SUS PROD-46.02","SUS. PROD. PU-30 7-1/16\" X 2-7/8\" EU","ADAPT CAB-54.03","CJ.FLANGE ADAP.PA-4 ESTOJ.11\" 2M x 11\" 2M","ADAPT CAB-54.04","CJ. FLANGE ADAPT. PA-4 13-5/8\" 3M X 13-5/8\" 3M","2027-04-28","555731675 - IT80","555731675 - IT90","555731675 - IT100","555731675 - IT110","555731675 - IT120","555731675 - IT30","SUS PROD-12.06","SUS.PROD PC-1A-EN 9\" x2-7/8\"EU","SUS PROD-09.06","CJ SUS PROD. MC-1A-BP 11\" X 2-7/8\" EU","ADAPT CAB-101.02","CJ.BRIDA ADAP.PA-4 13-5/8\"5Mx13-5/8\"10M","2027-05-24","J0022456","ORING 2-456 NITRILO 90 Sh A","2027-05-28","2027-10-15","555731675 - IT190","555731675 - IT200","555731675 - IT210"],"c":["ID","Prio","Material","Item","Qtd","Atividade","Responsaveis","Progresso (%)","Inicio","Duracao (Dias)","Termino","Contrato","Obs","Condicao"],"r":[[750,126,"~0","~1",1,"~2","~3",0,"~4",1,"~5","~6","~7","~8"],[752,126,"~0","~1",1,"~9","~10",0,"~11",6,"~12","~6","~7",""],[755,126,"~0","~1",1,"~13","~14",0,"~15",1,"~16","~6","~7",""],[756,126,"~0","~1",1,"~17","~3",0,"~16",1,"~18","~6","~7",""],[345,63,"~19","~20",24,"~2","~3",0,"~4",1,"~5","~21","~22","~8"],[346,63,"~19","~20",24,"~23","~24",0,"~5",5,"~25","~21","~22",""],[347,63,"~19","~20",24,"~9","~10",0,"~11",2,"~26","~21","~22",""],[348,63,"~19","~20",24,"~27","~28",0,"~26",2,"~25","~21","~22",""],[349,63,"~19","~20",24,"~29","~30",0,"~31",6,"~15","~21","~22",""],[350,63,"~19","~20",24,"~13","~14",0,"~15",1,"~16","~21","~22",""],[351,63,"~19","~20",24,"~17","~3",0,"~16",1,"~18","~21","~22",""],[604,100,"~32","~33",6,"~2","~3",0,"~4",1,"~5","~21","~34","~8"],[605,100,"~32","~33",6,"~23","~24",0,"~5",1,"~11","~21","~34",""],[606,100,"~32","~33",6,"~9","~10",0,"~11",2,"~26","~21","~34",""],[607,100,"~32","~33",6,"~27","~28",0,"~26",1,"~31","~21","~34",""],[608,100,"~32","~33",6,"~29","~30",0,"~31",6,"~15","~21","~34",""],[609,100,"~32","~33",6,"~13","~14",0,"~15",1,"~16","~21","~34",""],[610,100,"~32","~33",6,"~17","~3",0,"~16",1,"~18","~21","~34",""],[176,26,"~35","~36",1,"~2","~3",0,"~37",1,"~38","~39","~40","OK"],[177,26,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~39","~40","OK"],[178,26,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~39","~40","OK"],[181,26,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~39","~40","OK"],[182,26,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~39","~40","OK"],[856,142,"~41","~42",7,"~2","~3",0,"~4",1,"~5","~43","~44","~8"],[857,142,"~41","~42",7,"~23","~24",0,"~5",1,"~11","~43","~44",""],[858,142,"~41","~42",7,"~9","~10",0,"~11",1,"~45","~43","~44",""],[859,142,"~41","~42",7,"~27","~28",0,"~26",1,"~31","~43","~44",""],[860,142,"~41","~42",7,"~29","~30",0,"~31",6,"~15","~43","~44",""],[861,142,"~41","~42",7,"~13","~14",0,"~15",1,"~16","~43","~44",""],[862,142,"~41","~42",7,"~17","~3",0,"~16",1,"~18","~43","~44",""],[792,132,"~46","~47",4,"~2","~3",0,"~4",1,"~5","~48","~49","~8"],[793,132,"~46","~47",4,"~23","~24",0,"~5",1,"~11","~48","~49",""],[794,132,"~46","~47",4,"~9","~10",0,"~11",1,"~45","~48","~49",""],[795,132,"~46","~47",4,"~27","~28",0,"~26",1,"~31","~48","~49",""],[796,132,"~46","~47",4,"~29","~30",0,"~31",6,"~15","~48","~49",""],[797,132,"~46","~47",4,"~13","~14",0,"~15",1,"~16","~48","~49",""],[798,132,"~46","~47",4,"~17","~3",0,"~16",1,"~18","~48","~49",""],[331,61,"~50","~51",1,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[336,61,"~50","~51",1,"~13","~14",0,"~15",1,"~16","~52","~53",""],[337,61,"~50","~51",1,"~17","~3",0,"~16",1,"~18","~52","~53",""],[373,67,"~54","~55",30,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[374,67,"~54","~55",30,"~23","~24",0,"~5",1,"~11","~52","~53",""],[375,67,"~54","~55",30,"~9","~10",0,"~11",2,"~26","~52","~53",""],[376,67,"~54","~55",30,"~27","~28",0,"~26",1,"~31","~52","~53",""],[377,67,"~54","~55",30,"~29","~30",0,"~31",6,"~15","~52","~53",""],[378,67,"~54","~55",30,"~13","~14",0,"~15",1,"~16","~52","~53",""],[379,67,"~54","~55",30,"~17","~3",0,"~16",1,"~18","~52","~53",""],[380,68,"~56","~57",21,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[381,68,"~56","~57",21,"~23","~24",0,"~5",1,"~11","~52","~53",""],[385,68,"~56","~57",21,"~13","~14",0,"~15",1,"~16","~52","~53",""],[386,68,"~56","~57",21,"~17","~3",0,"~16",1,"~18","~52","~53",""],[387,69,"~58","~59",1,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[388,69,"~58","~59",1,"~23","~24",0,"~5",1,"~11","~52","~53",""],[392,69,"~58","~59",1,"~13","~14",0,"~15",1,"~16","~52","~53",""],[393,69,"~58","~59",1,"~17","~3",0,"~16",1,"~18","~52","~53",""],[408,72,"~60","~61",7,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[409,72,"~60","~61",7,"~23","~24",0,"~5",1,"~11","~52","~53",""],[413,72,"~60","~61",7,"~13","~14",0,"~15",1,"~16","~52","~53",""],[414,72,"~60","~61",7,"~17","~3",0,"~16",1,"~18","~52","~53",""],[415,73,"~62","~63",1,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[416,73,"~62","~63",1,"~23","~24",0,"~5",1,"~11","~52","~53",""],[417,73,"~62","~63",1,"~9","~10",0,"~11",1,"~45","~52","~53",""],[418,73,"~62","~63",1,"~27","~28",0,"~26",1,"~31","~52","~53",""],[419,73,"~62","~63",1,"~29","~30",0,"~31",6,"~15","~52","~53",""],[420,73,"~62","~63",1,"~13","~14",0,"~15",1,"~16","~52","~53",""],[421,73,"~62","~63",1,"~17","~3",0,"~16",1,"~18","~52","~53",""],[429,75,"~64","~65",20,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[430,75,"~64","~65",20,"~23","~24",0,"~5",1,"~11","~52","~53",""],[434,75,"~64","~65",20,"~13","~14",0,"~15",1,"~16","~52","~53",""],[435,75,"~64","~65",20,"~17","~3",0,"~16",1,"~18","~52","~53",""],[443,77,"~66","~67",50,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[444,77,"~66","~67",50,"~23","~24",0,"~5",1,"~11","~52","~53",""],[448,77,"~66","~67",50,"~13","~14",0,"~15",1,"~16","~52","~53",""],[449,77,"~66","~67",50,"~17","~3",0,"~16",1,"~18","~52","~53",""],[450,78,"~68","~69",7,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[451,78,"~68","~69",7,"~23","~24",0,"~5",1,"~11","~52","~53",""],[452,78,"~68","~69",7,"~9","~10",0,"~11",2,"~26","~52","~53",""],[453,78,"~68","~69",7,"~27","~28",0,"~26",1,"~31","~52","~53",""],[454,78,"~68","~69",7,"~29","~30",0,"~31",6,"~15","~52","~53",""],[455,78,"~68","~69",7,"~13","~14",0,"~15",1,"~16","~52","~53",""],[456,78,"~68","~69",7,"~17","~3",0,"~16",1,"~18","~52","~53",""],[471,81,"~70","~71",60,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[472,81,"~70","~71",60,"~23","~24",0,"~5",1,"~11","~52","~53",""],[473,81,"~70","~71",60,"~9","~10",0,"~11",2,"~26","~52","~53",""],[474,81,"~70","~71",60,"~27","~28",0,"~26",1,"~31","~52","~53",""],[475,81,"~70","~71",60,"~29","~30",0,"~31",6,"~15","~52","~53",""],[476,81,"~70","~71",60,"~13","~14",0,"~15",1,"~16","~52","~53",""],[477,81,"~70","~71",60,"~17","~3",0,"~16",1,"~18","~52","~53",""],[478,82,"~72","~73",15,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[480,82,"~72","~73",15,"~9","~10",0,"~11",2,"~26","~52","~53",""],[481,82,"~72","~73",15,"~27","~28",0,"~26",1,"~31","~52","~53",""],[482,82,"~72","~73",15,"~29","~30",0,"~31",6,"~15","~52","~53",""],[483,82,"~72","~73",15,"~13","~14",0,"~15",1,"~16","~52","~53",""],[484,82,"~72","~73",15,"~17","~3",0,"~16",1,"~18","~52","~53",""],[485,83,"~74","~75",10,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[486,83,"~74","~75",10,"~23","~24",0,"~5",1,"~11","~52","~53",""],[487,83,"~74","~75",10,"~9","~10",0,"~11",2,"~26","~52","~53",""],[488,83,"~74","~75",10,"~27","~28",0,"~26",1,"~31","~52","~53",""],[489,83,"~74","~75",10,"~29","~30",0,"~31",6,"~15","~52","~53",""],[490,83,"~74","~75",10,"~13","~14",0,"~15",1,"~16","~52","~53",""],[491,83,"~74","~75",10,"~17","~3",0,"~16",1,"~18","~52","~53",""],[499,85,"~76","~77",20,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[500,85,"~76","~77",20,"~23","~24",0,"~5",2,"~45","~52","~53",""],[504,85,"~76","~77",20,"~13","~14",0,"~15",1,"~16","~52","~53",""],[505,85,"~76","~77",20,"~17","~3",0,"~16",1,"~18","~52","~53",""],[506,86,"~78","~79",2,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[507,86,"~78","~79",2,"~23","~24",0,"~5",1,"~11","~52","~53",""],[508,86,"~78","~79",2,"~9","~10",0,"~11",1,"~45","~52","~53",""],[509,86,"~78","~79",2,"~27","~28",0,"~26",1,"~31","~52","~53",""],[510,86,"~78","~79",2,"~29","~30",0,"~31",6,"~15","~52","~53",""],[511,86,"~78","~79",2,"~13","~14",0,"~15",1,"~16","~52","~53",""],[512,86,"~78","~79",2,"~17","~3",0,"~16",1,"~18","~52","~53",""],[520,88,"~80","~81",45,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[521,88,"~80","~81",45,"~23","~24",0,"~5",1,"~11","~52","~53",""],[522,88,"~80","~81",45,"~9","~10",0,"~11",2,"~26","~52","~53",""],[523,88,"~80","~81",45,"~27","~28",0,"~26",1,"~31","~52","~53",""],[524,88,"~80","~81",45,"~29","~30",0,"~31",6,"~15","~52","~53",""],[525,88,"~80","~81",45,"~13","~14",0,"~15",1,"~16","~52","~53",""],[526,88,"~80","~81",45,"~17","~3",0,"~16",1,"~18","~52","~53",""],[527,89,"~82","~83",40,"~2","~3",0,"~4",1,"~5","~52","~53","~8"],[528,89,"~82","~83",40,"~23","~24",0,"~5",1,"~11","~52","~53",""],[532,89,"~82","~83",40,"~13","~14",0,"~15",1,"~16","~52","~53",""],[533,89,"~82","~83",40,"~17","~3",0,"~16",1,"~18","~52","~53",""],[597,99,"~60","~61",3,"~2","~3",0,"~4",1,"~5","~84","~85","~8"],[598,99,"~60","~61",3,"~23","~24",0,"~5",1,"~11","~84","~85",""],[602,99,"~60","~61",3,"~13","~14",0,"~15",1,"~16","~84","~85",""],[603,99,"~60","~61",3,"~17","~3",0,"~16",1,"~18","~84","~85",""],[71,11,"~35","~36",8,"~2","~3",0,"~86",1,"~87","~88","~89","OK"],[72,11,"~35","~36",8,"~23","~24",0,"~87",2,"~38","~88","~89",""],[73,11,"~35","~36",8,"~9","~10",0,"~38",24,"~90","~88","~89",""],[74,11,"~35","~36",8,"~27","~28",0,"~90",0,"~90","~88","~89",""],[75,11,"~35","~36",8,"~29","~30",0,"~90",0,"~90","~88","~89",""],[76,11,"~35","~36",8,"~13","~14",0,"~90",1,"~91","~88","~89",""],[77,11,"~35","~36",8,"~17","~3",0,"~91",1,"~92","~88","~89",""],[85,13,"~93","~94",2,"~2","~3",0,"~37",1,"~38","~88","","OK"],[86,13,"~93","~94",2,"~23","~24",0,"~95",1,"~96","~88","",""],[87,13,"~93","~94",2,"~9","~10",0,"~96",6,"~97","~88","",""],[88,13,"~93","~94",2,"~27","~28",0,"~97",0,"~97","~88","",""],[89,13,"~93","~94",2,"~29","~30",0,"~97",0,"~97","~88","",""],[90,13,"~93","~94",2,"~13","~14",0,"~97",1,"~98","~88","",""],[91,13,"~93","~94",2,"~17","~3",0,"~98",1,"~99","~88","",""],[113,17,"~93","~94",2,"~2","~3",0,"~37",1,"~38","~88","~100",""],[114,17,"~93","~94",2,"~23","~24",0,"~38",1,"~101","~88","~100",""],[115,17,"~93","~94",2,"~9","~10",0,"~101",6,"~102","~88","~100",""],[118,17,"~93","~94",2,"~13","~14",0,"~103",1,"~104","~88","~100",""],[119,17,"~93","~94",2,"~17","~3",0,"~104",1,"~105","~88","~100",""],[197,29,"~35","~36",3,"~2","~3",0,"~37",1,"~38","~88","~106",""],[198,29,"~35","~36",3,"~23","~24",0,"~38",1,"~101","~88","~106",""],[199,29,"~35","~36",3,"~9","~10",0,"~101",12,"~107","~88","~106",""],[202,29,"~35","~36",3,"~13","~14",0,"~103",1,"~104","~88","~106",""],[203,29,"~35","~36",3,"~17","~3",0,"~104",1,"~105","~88","~106",""],[625,103,"~108","~109",1,"~2","~3",0,"~4",1,"~5","~4","~110","~8"],[626,103,"~108","~109",1,"~23","~24",0,"~5",1,"~11","~4","~110",""],[630,103,"~108","~109",1,"~13","~14",0,"~15",1,"~16","~4","~110",""],[631,103,"~108","~109",1,"~17","~3",0,"~16",1,"~18","~4","~110",""],[317,59,"~50","~51",1,"~2","~3",0,"~4",1,"~5","~111","~22",""],[322,59,"~50","~51",1,"~13","~14",0,"~15",1,"~16","~111","~22",""],[323,59,"~50","~51",1,"~17","~3",0,"~16",1,"~18","~111","~22",""],[324,60,"~112","~113",5,"~2","~3",0,"~4",1,"~5","~111","~22",""],[325,60,"~112","~113",5,"~23","~24",0,"~5",1,"~11","~111","~22",""],[329,60,"~112","~113",5,"~13","~14",0,"~15",1,"~16","~111","~22",""],[330,60,"~112","~113",5,"~17","~3",0,"~16",1,"~18","~111","~22",""],[338,62,"~114","~115",24,"~2","~3",0,"~4",1,"~5","~111","~22",""],[339,62,"~114","~115",24,"~23","~24",0,"~5",1,"~11","~111","~22",""],[343,62,"~114","~115",24,"~13","~14",0,"~15",1,"~16","~111","~22",""],[344,62,"~114","~115",24,"~17","~3",0,"~16",1,"~18","~111","~22",""],[352,64,"~32","~33",1,"~2","~3",0,"~4",1,"~5","~111","~116",""],[353,64,"~32","~33",1,"~23","~24",0,"~5",1,"~11","~111","~116",""],[354,64,"~32","~33",1,"~9","~10",0,"~11",2,"~26","~111","~116",""],[355,64,"~32","~33",1,"~27","~28",0,"~26",1,"~31","~111","~116",""],[356,64,"~32","~33",1,"~29","~30",0,"~31",6,"~15","~111","~116",""],[357,64,"~32","~33",1,"~13","~14",0,"~15",1,"~16","~111","~116",""],[358,64,"~32","~33",1,"~17","~3",0,"~16",1,"~18","~111","~116",""],[422,74,"~117","~118",2,"~2","~3",0,"~4",1,"~5","~111","~53",""],[423,74,"~117","~118",2,"~23","~24",0,"~5",1,"~11","~111","~53",""],[424,74,"~117","~118",2,"~9","~10",0,"~11",1,"~45","~111","~53",""],[425,74,"~117","~118",2,"~27","~28",0,"~26",1,"~31","~111","~53",""],[426,74,"~117","~118",2,"~29","~30",0,"~31",6,"~15","~111","~53",""],[427,74,"~117","~118",2,"~13","~14",0,"~15",1,"~16","~111","~53",""],[428,74,"~117","~118",2,"~17","~3",0,"~16",1,"~18","~111","~53",""],[436,76,"~119","~120",2,"~2","~3",0,"~4",1,"~5","~111","~53",""],[437,76,"~119","~120",2,"~23","~24",0,"~5",1,"~11","~111","~53",""],[441,76,"~119","~120",2,"~13","~14",0,"~15",1,"~16","~111","~53",""],[442,76,"~119","~120",2,"~17","~3",0,"~16",1,"~18","~111","~53",""],[457,79,"~121","~122",8,"~2","~3",0,"~4",1,"~5","~111","~53",""],[458,79,"~121","~122",8,"~23","~24",0,"~5",1,"~11","~111","~53",""],[459,79,"~121","~122",8,"~9","~10",0,"~11",2,"~26","~111","~53",""],[460,79,"~121","~122",8,"~27","~28",0,"~26",1,"~31","~111","~53",""],[461,79,"~121","~122",8,"~29","~30",0,"~31",6,"~15","~111","~53",""],[462,79,"~121","~122",8,"~13","~14",0,"~15",1,"~16","~111","~53",""],[463,79,"~121","~122",8,"~17","~3",0,"~16",1,"~18","~111","~53",""],[464,80,"~46","~123",3,"~2","~3",0,"~4",1,"~5","~111","~53",""],[465,80,"~46","~123",3,"~23","~24",0,"~5",1,"~11","~111","~53",""],[466,80,"~46","~123",3,"~9","~10",0,"~11",1,"~45","~111","~53",""],[467,80,"~46","~123",3,"~27","~28",0,"~26",1,"~31","~111","~53",""],[468,80,"~46","~123",3,"~29","~30",0,"~31",6,"~15","~111","~53",""],[469,80,"~46","~123",3,"~13","~14",0,"~15",1,"~16","~111","~53",""],[470,80,"~46","~123",3,"~17","~3",0,"~16",1,"~18","~111","~53",""],[492,84,"~124","~125",20,"~2","~3",0,"~4",1,"~5","~111","~53",""],[493,84,"~124","~125",20,"~23","~24",0,"~5",2,"~45","~111","~53",""],[494,84,"~124","~125",20,"~9","~10",0,"~11",3,"~31","~111","~53",""],[495,84,"~124","~125",20,"~27","~28",0,"~31",1,"~25","~111","~53",""],[496,84,"~124","~125",20,"~29","~30",0,"~31",9,"~126","~111","~53",""],[497,84,"~124","~125",20,"~13","~14",0,"~126",1,"~127","~111","~53",""],[498,84,"~124","~125",20,"~17","~3",0,"~127",1,"~128","~111","~53",""],[548,92,"~129","~130",10,"~2","~3",0,"~4",1,"~5","~111","~22",""],[549,92,"~129","~130",10,"~23","~24",0,"~5",1,"~11","~111","~22",""],[550,92,"~129","~130",10,"~9","~10",0,"~11",2,"~26","~111","~22",""],[551,92,"~129","~130",10,"~27","~28",0,"~26",1,"~31","~111","~22",""],[552,92,"~129","~130",10,"~29","~30",0,"~31",6,"~15","~111","~22",""],[553,92,"~129","~130",10,"~13","~14",0,"~15",1,"~16","~111","~22",""],[554,92,"~129","~130",10,"~17","~3",0,"~16",1,"~18","~111","~22",""],[555,93,"~131","~132",2,"~2","~3",0,"~4",1,"~5","~111","~133",""],[556,93,"~131","~132",2,"~23","~24",0,"~5",1,"~11","~111","~133",""],[560,93,"~131","~132",2,"~13","~14",0,"~15",1,"~16","~111","~133",""],[561,93,"~131","~132",2,"~17","~3",0,"~16",1,"~18","~111","~133",""],[562,94,"~134","~135",2,"~2","~3",0,"~4",1,"~5","~111","~133",""],[563,94,"~134","~135",2,"~23","~24",0,"~5",1,"~11","~111","~133",""],[567,94,"~134","~135",2,"~13","~14",0,"~15",1,"~16","~111","~133",""],[568,94,"~134","~135",2,"~17","~3",0,"~16",1,"~18","~111","~133",""],[576,96,"~136","~137",10,"~2","~3",0,"~4",1,"~5","~111","~22",""],[577,96,"~136","~137",10,"~23","~24",0,"~5",1,"~11","~111","~22",""],[581,96,"~136","~137",10,"~13","~14",0,"~15",1,"~16","~111","~22",""],[582,96,"~136","~137",10,"~17","~3",0,"~16",1,"~18","~111","~22",""],[15,3,"~138","~139",9,"~2","~3",0,"~12",1,"~140","~18","~141","~8"],[16,3,"~138","~139",9,"~23","~24",0,"~140",1,"~111","~18","~141",""],[17,3,"~138","~139",9,"~9","~10",0,"~111",2,"~126","~18","~141",""],[583,97,"~142","~143",4,"~2","~3",0,"~4",1,"~5","~18","~34",""],[584,97,"~142","~143",4,"~23","~24",0,"~5",1,"~11","~18","~34",""],[588,97,"~142","~143",4,"~13","~14",0,"~15",1,"~16","~18","~34",""],[589,97,"~142","~143",4,"~17","~3",0,"~16",1,"~18","~18","~34",""],[590,98,"~138","~139",8,"~2","~3",0,"~4",1,"~5","~18","~144",""],[591,98,"~138","~139",8,"~23","~24",0,"~5",1,"~11","~18","~144",""],[592,98,"~138","~139",8,"~9","~10",0,"~11",1,"~45","~18","~144",""],[593,98,"~138","~139",8,"~27","~28",0,"~26",1,"~31","~18","~144",""],[594,98,"~138","~139",8,"~29","~30",0,"~31",6,"~15","~18","~144",""],[595,98,"~138","~139",8,"~13","~14",0,"~15",1,"~16","~18","~144",""],[596,98,"~138","~139",8,"~17","~3",0,"~16",1,"~18","~18","~144",""],[1,1,"~145","~146",10,"~2","~3",0,"~45",1,"~26","~128","~147","OK"],[2,1,"~145","~146",10,"~23","~24",0,"~25",1,"~148","~128","~141",""],[3,1,"~145","~146",10,"~9","~10",0,"~148",2,"~140","~128","~141",""],[4,1,"~145","~146",10,"~27","~28",0,"~140",1,"~111","~128","~141",""],[5,1,"~145","~146",10,"~29","~30",0,"~111",7,"~149","~128","~141",""],[6,1,"~145","~146",10,"~13","~14",0,"~149",1,"~150","~128","~141",""],[7,1,"~145","~146",10,"~17","~3",0,"~149",1,"~150","~128","~141",""],[18,3,"~138","~139",9,"~27","~28",0,"~126",1,"~127","~128","~141",""],[19,3,"~138","~139",9,"~29","~30",0,"~127",7,"~151","~128","~141",""],[20,3,"~138","~139",9,"~13","~14",0,"~151",1,"~152","~128","~141",""],[21,3,"~138","~139",9,"~17","~3",0,"~152",1,"~153","~128","~141",""],[50,8,"~154","~155",10,"~2","~3",0,"~18",1,"~126","~128","~141","~8"],[51,8,"~154","~155",10,"~156","",0,"~126",0,"~126","~128","~141",""],[52,8,"~154","~155",10,"~9","~10",0,"~127",0,"~127","~128","~141",""],[53,8,"~154","~155",10,"~27","~28",0,"~128",1,"~157","~128","~141",""],[54,8,"~154","~155",10,"~29","~30",0,"~157",7,"~158","~128","~141",""],[55,8,"~154","~155",10,"~13","~14",0,"~158",1,"~159","~128","~141",""],[56,8,"~154","~155",10,"~17","~3",0,"~159",1,"~160","~128","~141",""],[57,9,"~161","~79",2,"~2","~3",0,"~18",1,"~126","~128","-","~8"],[58,9,"~161","~63",2,"~23","",0,"~126",0,"~126","~128","-",""],[59,9,"~161","~63",2,"~9","~10",0,"~157",0,"~157","~128","-",""],[60,9,"~161","~63",2,"~27","~28",0,"~150",1,"~162","~128","-",""],[61,9,"~161","~63",2,"~29","~30",0,"~162",7,"~160","~128","-",""],[62,9,"~161","~63",2,"~13","~14",0,"~160",1,"~163","~128","-",""],[63,9,"~161","~63",2,"~17","~3",0,"~163",1,"~164","~128","-",""],[78,12,"~35","~36",3,"~2","~3",0,"~87",1,"~37","~153","~89","OK"],[79,12,"~35","~36",3,"~23","~24",0,"~101",1,"~165","~153","~89",""],[80,12,"~35","~36",3,"~9","~10",0,"~91",12,"~166","~153","~89",""],[81,12,"~35","~36",3,"~27","~28",0,"~166",0,"~166","~153","~89",""],[82,12,"~35","~36",3,"~29","~30",0,"~166",0,"~166","~153","~89",""],[83,12,"~35","~36",3,"~13","~14",0,"~166",1,"~167","~153","~89",""],[84,12,"~35","~36",3,"~17","~3",0,"~167",1,"~168","~153","~89",""],[162,24,"~35","~36",5,"~2","~3",0,"~4",1,"~5","~153","~169",""],[163,24,"~35","~36",5,"~23","~24",0,"~5",1,"~11","~153","~169",""],[164,24,"~35","~36",5,"~9","~10",0,"~11",12,"~126","~153","~169",""],[167,24,"~35","~36",5,"~13","~14",0,"~15",1,"~16","~153","~169",""],[168,24,"~35","~36",5,"~17","~3",0,"~16",1,"~18","~153","~169",""],[183,27,"~35","~36",1,"~2","~3",0,"~37",1,"~38","~153","~170",""],[184,27,"~35","~36",1,"~23","~24",0,"~38",1,"~101","~153","~170",""],[185,27,"~35","~36",1,"~9","~10",0,"~101",6,"~102","~153","~170",""],[188,27,"~35","~36",1,"~13","~14",0,"~103",1,"~104","~153","~170",""],[189,27,"~35","~36",1,"~17","~3",0,"~104",1,"~105","~153","~170",""],[190,28,"~35","~36",1,"~2","~3",0,"~37",1,"~38","~153","~171",""],[191,28,"~35","~36",1,"~23","~24",0,"~38",1,"~101","~153","~171",""],[192,28,"~35","~36",1,"~9","~10",0,"~101",6,"~102","~153","~171",""],[195,28,"~35","~36",1,"~13","~14",0,"~103",1,"~104","~153","~171",""],[196,28,"~35","~36",1,"~17","~3",0,"~104",1,"~105","~153","~171",""],[204,30,"~35","~36",3,"~2","~3",0,"~37",1,"~38","~153","~172",""],[205,30,"~35","~36",3,"~23","~24",0,"~38",1,"~101","~153","~172",""],[206,30,"~35","~36",3,"~9","~10",0,"~101",12,"~107","~153","~172",""],[209,30,"~35","~36",3,"~13","~14",0,"~103",1,"~104","~153","~172",""],[210,30,"~35","~36",3,"~17","~3",0,"~104",1,"~105","~153","~172",""],[8,2,"~145","~146",10,"~2","~3",0,"~25",1,"~148","~158","~173","OK"],[9,2,"~145","~146",10,"~23","~24",0,"~12",1,"~140","~158","~174",""],[10,2,"~145","~146",10,"~9","~10",0,"~140",2,"~15","~158","~174",""],[11,2,"~145","~146",10,"~27","~28",0,"~15",1,"~18","~158","~174",""],[12,2,"~145","~146",10,"~29","~30",0,"~18",7,"~162","~158","~174",""],[13,2,"~145","~146",10,"~13","~14",0,"~162",1,"~175","~158","~174",""],[14,2,"~145","~146",10,"~17","~3",0,"~162",1,"~175","~158","~174",""],[64,10,"~74","~75",10,"~2","~3",0,"~126",1,"~127","~158","~176","~8"],[65,10,"~74","~75",10,"~23","~24",0,"~127",2,"~157","~158","~176",""],[66,10,"~74","~75",10,"~9","~10",0,"~150",2,"~175","~158","~176",""],[67,10,"~74","~75",10,"~27","~28",0,"~175",1,"~177","~158","~176",""],[68,10,"~74","~75",10,"~29","~30",0,"~177",7,"~164","~158","~176",""],[69,10,"~74","~75",10,"~13","~14",0,"~164",1,"~178","~158","~176",""],[70,10,"~74","~75",10,"~17","~3",0,"~178",1,"~179","~158","~176",""],[255,39,"~180","~181",4,"~17","~3",0,"~4",1,"~5","~159","~182",""],[513,87,"~183","~184",10,"~2","~3",0,"~4",1,"~5","~159","~53",""],[514,87,"~183","~184",10,"~23","~24",0,"~5",1,"~11","~159","~53",""],[515,87,"~183","~184",10,"~9","~10",0,"~11",1,"~45","~159","~53",""],[516,87,"~183","~184",10,"~27","~28",0,"~26",1,"~31","~159","~53",""],[517,87,"~183","~184",10,"~29","~30",0,"~31",6,"~15","~159","~53",""],[518,87,"~183","~184",10,"~13","~14",0,"~15",1,"~16","~159","~53",""],[519,87,"~183","~184",10,"~17","~3",0,"~16",1,"~18","~159","~53",""],[696,114,"~185","~186",14,"~17","~3",0,"~4",1,"~5","~159","~187",""],[698,116,"~188","~189",1,"~2","~3",0,"~4",1,"~5","~159","~190",""],[699,116,"~188","~189",1,"~23","~24",0,"~5",1,"~11","~159","~190",""],[700,116,"~188","~189",1,"~9","~10",0,"~11",2,"~26","~159","~190",""],[701,116,"~188","~189",1,"~27","~28",0,"~26",1,"~31","~159","~190",""],[702,116,"~188","~189",1,"~29","~30",0,"~31",6,"~15","~159","~190",""],[703,116,"~188","~189",1,"~13","~14",0,"~15",1,"~16","~159","~190",""],[704,116,"~188","~189",1,"~17","~3",0,"~16",1,"~18","~159","~190",""],[705,117,"~191","~192",4,"~17","~3",0,"~4",1,"~5","~159","~190",""],[706,118,"~193","~194",1,"~17","~3",0,"~4",1,"~5","~159","~190",""],[707,119,"~193","~195",7,"~17","~3",0,"~4",1,"~5","~159","~196",""],[722,122,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~159","~197",""],[723,122,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~159","~197",""],[724,122,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~159","~197",""],[727,122,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~159","~197",""],[728,122,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~159","~197",""],[813,135,"~198","~199",1,"~17","",0,"~4",1,"~5","~159","~200",""],[842,140,"~201","~202",1,"~2","~3",0,"~4",1,"~5","~159","~203",""],[843,140,"~201","~202",1,"~23","~24",0,"~5",1,"~11","~159","~203",""],[844,140,"~201","~202",1,"~9","~10",0,"~11",1,"~45","~159","~203",""],[845,140,"~201","~202",1,"~27","~28",0,"~26",1,"~31","~159","~203",""],[846,140,"~201","~202",1,"~29","~30",0,"~31",6,"~15","~159","~203",""],[847,140,"~201","~202",1,"~13","~14",0,"~15",1,"~16","~159","~203",""],[848,140,"~201","~202",1,"~17","~3",0,"~16",1,"~18","~159","~203",""],[697,115,"~188","~189",3,"~17","~3",0,"~4",1,"~5","~163","~204",""],[366,66,"~205","~206",2,"~2","~3",0,"~4",1,"~5","~178","~116",""],[367,66,"~205","~206",2,"~23","~24",0,"~5",1,"~11","~178","~116",""],[368,66,"~205","~206",2,"~9","~10",0,"~11",1,"~45","~178","~116",""],[369,66,"~205","~206",2,"~27","~28",0,"~26",1,"~31","~178","~116",""],[370,66,"~205","~206",2,"~29","~30",0,"~31",6,"~15","~178","~116",""],[371,66,"~205","~206",2,"~13","~14",0,"~15",1,"~16","~178","~116",""],[372,66,"~205","~206",2,"~17","~3",0,"~16",1,"~18","~178","~116",""],[310,58,"~207","~208",2,"~2","~3",0,"~4",1,"~5","~209","~210",""],[311,58,"~207","~208",2,"~23","~24",0,"~5",1,"~11","~209","~210",""],[315,58,"~207","~208",2,"~13","~14",0,"~15",1,"~16","~209","~210",""],[316,58,"~207","~208",2,"~17","~3",0,"~16",1,"~18","~209","~210",""],[611,101,"~154","~155",3,"~2","~3",0,"~4",1,"~5","~211","~212",""],[612,101,"~154","~155",3,"~23","~24",0,"~5",1,"~11","~211","~212",""],[613,101,"~154","~155",3,"~9","~10",0,"~11",1,"~45","~211","~212",""],[614,101,"~154","~155",3,"~27","~28",0,"~26",1,"~31","~211","~212",""],[615,101,"~154","~155",3,"~29","~30",0,"~31",6,"~15","~211","~212",""],[616,101,"~154","~155",3,"~13","~14",0,"~15",1,"~16","~211","~212",""],[617,101,"~154","~155",3,"~17","~3",0,"~16",1,"~18","~211","~212",""],[618,102,"~213","~214",2,"~2","~3",0,"~4",1,"~5","~211","~34",""],[619,102,"~213","~214",2,"~23","~24",0,"~5",1,"~11","~211","~34",""],[620,102,"~213","~214",2,"~9","~10",0,"~11",1,"~45","~211","~34",""],[621,102,"~213","~214",2,"~27","~28",0,"~26",1,"~31","~211","~34",""],[622,102,"~213","~214",2,"~29","~30",0,"~31",6,"~15","~211","~34",""],[623,102,"~213","~214",2,"~13","~14",0,"~15",1,"~16","~211","~34",""],[624,102,"~213","~214",2,"~17","~3",0,"~16",1,"~18","~211","~34",""],[394,70,"~215","~216",9,"~2","~3",0,"~4",1,"~5","~217","~53",""],[395,70,"~215","~216",9,"~23","~24",0,"~5",2,"~45","~217","~53",""],[396,70,"~215","~216",9,"~9","~10",0,"~11",2,"~26","~217","~53",""],[397,70,"~215","~216",9,"~27","~28",0,"~26",1,"~31","~217","~53",""],[398,70,"~215","~216",9,"~29","~30",0,"~31",6,"~15","~217","~53",""],[399,70,"~215","~216",9,"~13","~14",0,"~15",1,"~16","~217","~53",""],[400,70,"~215","~216",9,"~17","~3",0,"~16",1,"~18","~217","~53",""],[534,90,"~142","~143",2,"~2","~3",0,"~4",1,"~5","~218","~219",""],[535,90,"~142","~143",2,"~23","~24",0,"~5",1,"~11","~218","~219",""],[539,90,"~142","~143",2,"~13","~14",0,"~15",1,"~16","~218","~219",""],[540,90,"~142","~143",2,"~17","~3",0,"~16",1,"~18","~218","~219",""],[541,91,"~124","~125",2,"~2","~3",0,"~4",1,"~5","~218","~219",""],[542,91,"~124","~125",2,"~23","~24",0,"~5",1,"~11","~218","~219",""],[543,91,"~124","~125",2,"~9","~10",0,"~11",1,"~45","~218","~219",""],[544,91,"~124","~125",2,"~27","~28",0,"~26",1,"~31","~218","~219",""],[545,91,"~124","~125",2,"~29","~30",0,"~31",6,"~15","~218","~219",""],[546,91,"~124","~125",2,"~13","~14",0,"~15",1,"~16","~218","~219",""],[547,91,"~124","~125",2,"~17","~3",0,"~16",1,"~18","~218","~219",""],[106,16,"~220","~221",1,"~2","~3",0,"~4",1,"~5","~222","~223",""],[107,16,"~220","~221",1,"~23","~24",0,"~5",1,"~11","~222","~223",""],[108,16,"~220","~221",1,"~9","~10",0,"~11",6,"~12","~222","~223",""],[111,16,"~220","~221",1,"~13","~14",0,"~15",1,"~16","~222","~223",""],[112,16,"~220","~221",1,"~17","~3",0,"~16",1,"~18","~222","~223",""],[218,32,"~35","~36",1,"~2","~3",0,"~37",1,"~38","~222","~224",""],[219,32,"~35","~36",1,"~23","~24",0,"~38",1,"~101","~222","~224",""],[220,32,"~35","~36",1,"~9","~10",0,"~101",6,"~102","~222","~224",""],[223,32,"~35","~36",1,"~13","~14",0,"~103",1,"~104","~222","~224",""],[224,32,"~35","~36",1,"~17","~3",0,"~104",1,"~105","~222","~224",""],[225,33,"~35","~36",8,"~2","~3",0,"~4",1,"~5","~222","~225",""],[226,33,"~35","~36",8,"~23","~24",0,"~5",1,"~11","~222","~225",""],[227,33,"~35","~36",8,"~9","~10",0,"~11",24,"~226","~222","~225",""],[230,33,"~35","~36",8,"~13","~14",0,"~226",1,"~153","~222","~225",""],[231,33,"~35","~36",8,"~17","~3",0,"~153",1,"~158","~222","~225",""],[309,57,"~227","~228",12,"~23","~24",0,"~4",1,"~5","~229","~182",""],[359,65,"~230","~231",20,"~2","~3",0,"~4",1,"~5","~232","~116",""],[360,65,"~230","~231",20,"~23","~24",0,"~5",3,"~26","~232","~116",""],[364,65,"~230","~231",20,"~13","~14",0,"~15",1,"~16","~232","~116",""],[365,65,"~230","~231",20,"~17","~3",0,"~16",1,"~18","~232","~116",""],[256,40,"~233","~234",8,"~23","~24",0,"~4",1,"~5","~235","",""],[681,111,"~236","~237",1,"~17","~3",0,"~4",1,"~5","~238","~239",""],[682,112,"~240","~241",1,"~2","~3",0,"~4",1,"~5","~238","~239",""],[683,112,"~240","~241",1,"~23","~24",0,"~5",1,"~11","~238","~239",""],[687,112,"~240","~241",1,"~13","~14",0,"~15",1,"~16","~238","~239",""],[688,112,"~240","~241",1,"~17","~3",0,"~16",1,"~18","~238","~239",""],[689,113,"~242","~243",1,"~2","~3",0,"~4",1,"~5","~238","~187",""],[690,113,"~242","~243",1,"~23","~24",0,"~5",1,"~11","~238","~187",""],[691,113,"~242","~243",1,"~9","~10",0,"~11",2,"~26","~238","~187",""],[692,113,"~242","~243",1,"~27","~28",0,"~26",1,"~31","~238","~187",""],[693,113,"~242","~243",1,"~29","~30",0,"~31",6,"~15","~238","~187",""],[694,113,"~242","~243",1,"~13","~14",0,"~15",1,"~16","~238","~187",""],[695,113,"~242","~243",1,"~17","~3",0,"~16",1,"~18","~238","~187",""],[401,71,"~142","~143",11,"~2","~3",0,"~4",1,"~5","~244","~53",""],[402,71,"~142","~143",11,"~23","~24",0,"~5",1,"~11","~244","~53",""],[406,71,"~142","~143",11,"~13","~14",0,"~15",1,"~16","~244","~53",""],[407,71,"~142","~143",11,"~17","~3",0,"~16",1,"~18","~244","~53",""],[632,104,"~50","~51",10,"~2","~3",0,"~4",1,"~5","~245","~246",""],[633,104,"~50","~51",10,"~23","~24",0,"~5",1,"~11","~245","~246",""],[637,104,"~50","~51",10,"~13","~14",0,"~15",1,"~16","~245","~246",""],[638,104,"~50","~51",10,"~17","~3",0,"~16",1,"~18","~245","~246",""],[639,105,"~142","~143",50,"~2","~3",0,"~4",1,"~5","~247","~248",""],[640,105,"~142","~143",50,"~23","~24",0,"~5",1,"~11","~247","~248",""],[644,105,"~142","~143",50,"~13","~14",0,"~15",1,"~16","~247","~248",""],[645,105,"~142","~143",50,"~17","~3",0,"~16",1,"~18","~247","~248",""],[211,31,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~249","~250",""],[212,31,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~249","~250",""],[213,31,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~249","~250",""],[216,31,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~249","~250",""],[217,31,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~249","~250",""],[239,35,"~35","~36",7,"~2","~3",0,"~4",1,"~5","~249","~251",""],[240,35,"~35","~36",7,"~23","~24",0,"~5",1,"~11","~249","~251",""],[241,35,"~35","~36",7,"~9","~10",0,"~11",24,"~226","~249","~251",""],[244,35,"~35","~36",7,"~13","~14",0,"~226",1,"~153","~249","~251",""],[245,35,"~35","~36",7,"~17","~3",0,"~158",1,"~159","~249","~251",""],[253,37,"~252","~253",4,"~23","~24",0,"~4",1,"~5","~254","~182",""],[254,38,"~255","~256",8,"~23","~24",0,"~4",8,"~12","~254","~182",""],[257,41,"~257","~258",1,"~23","~24",0,"~4",1,"~5","~254","~182",""],[258,42,"~259","~260",1,"~2","~3",0,"~4",1,"~5","~254","~182",""],[260,42,"~259","~260",1,"~9","~10",0,"~11",1,"~45","~254","~182",""],[261,42,"~259","~260",1,"~27","~28",0,"~26",1,"~31","~254","~182",""],[262,42,"~259","~260",1,"~29","~30",0,"~31",1,"~25","~254","~182",""],[263,42,"~259","~260",1,"~13","~14",0,"~15",1,"~16","~254","~182",""],[264,42,"~259","~260",1,"~17","~3",0,"~16",1,"~18","~254","~182",""],[265,43,"~261","~262",1,"~23","~24",0,"~4",1,"~5","~254","~182",""],[266,44,"~263","~264",1,"~17","~3",0,"~4",1,"~5","~254","~182",""],[267,45,"~265","~266",1,"~23","~24",0,"~4",1,"~5","~254","~182",""],[268,46,"~267","~268",1,"~23","~24",0,"~4",1,"~5","~254","~182",""],[269,47,"~269","~270",1,"~17","~3",0,"~4",1,"~5","~254","~182",""],[270,48,"~271","~272",8,"~17","~3",0,"~4",1,"~5","~254","~182",""],[271,49,"~273","~274",8,"~17","~3",0,"~4",1,"~5","~254","~182",""],[272,50,"~275","~276",1,"~23","~24",0,"~4",1,"~5","~254","~182",""],[301,55,"~277","~278",2,"~2","~3",0,"~4",1,"~5","~254","~182",""],[304,55,"~277","~278",2,"~27","~28",0,"~26",1,"~31","~254","~182",""],[305,55,"~277","~278",2,"~29","~30",0,"~31",1,"~25","~254","~182",""],[306,55,"~277","~278",2,"~13","~14",0,"~15",1,"~16","~254","~182",""],[307,55,"~277","~278",2,"~17","~3",0,"~16",1,"~18","~254","~182",""],[667,109,"~279","~280",3,"~2","~3",0,"~4",1,"~5","~254","~281",""],[668,109,"~279","~280",3,"~23","~24",0,"~5",1,"~11","~254","~281",""],[669,109,"~279","~280",3,"~9","~10",0,"~11",2,"~26","~254","~281",""],[670,109,"~279","~280",3,"~27","~28",0,"~26",1,"~31","~254","~281",""],[671,109,"~279","~280",3,"~29","~30",0,"~31",6,"~15","~254","~281",""],[672,109,"~279","~280",3,"~13","~14",0,"~15",1,"~16","~254","~281",""],[673,109,"~279","~280",3,"~17","~3",0,"~16",1,"~18","~254","~281",""],[653,107,"~282","~283",7,"~2","~3",0,"~4",1,"~5","~284","~285",""],[654,107,"~282","~283",7,"~23","~24",0,"~5",1,"~11","~284","~285",""],[655,107,"~282","~283",7,"~9","~10",0,"~11",2,"~26","~284","~285",""],[656,107,"~282","~283",7,"~27","~28",0,"~26",1,"~31","~284","~285",""],[657,107,"~282","~283",7,"~29","~30",0,"~31",6,"~15","~284","~285",""],[658,107,"~282","~283",7,"~13","~14",0,"~15",1,"~16","~284","~285",""],[659,107,"~282","~283",7,"~17","~3",0,"~16",1,"~18","~284","~285",""],[569,95,"~286","~287",9,"~2","~3",0,"~4",1,"~5","~288","~289",""],[570,95,"~286","~287",9,"~23","~24",0,"~5",1,"~11","~288","~289",""],[571,95,"~286","~287",9,"~9","~10",0,"~11",2,"~26","~288","~289",""],[572,95,"~286","~287",9,"~27","~28",0,"~26",1,"~31","~288","~289",""],[573,95,"~286","~287",9,"~29","~30",0,"~31",6,"~15","~288","~289",""],[574,95,"~286","~287",9,"~13","~14",0,"~15",1,"~16","~288","~289",""],[575,95,"~286","~287",9,"~17","~3",0,"~16",1,"~18","~288","~289",""],[99,15,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~290","~223",""],[100,15,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~290","",""],[101,15,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~290","",""],[104,15,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~290","",""],[105,15,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~290","",""],[646,106,"~121","~122",4,"~2","~3",0,"~4",1,"~5","~290","~246",""],[647,106,"~121","~122",4,"~23","~24",0,"~5",1,"~11","~290","~246",""],[648,106,"~121","~122",4,"~9","~10",0,"~11",1,"~45","~290","~246",""],[649,106,"~121","~122",4,"~27","~28",0,"~26",1,"~31","~290","~246",""],[650,106,"~121","~122",4,"~29","~30",0,"~31",6,"~15","~290","~246",""],[651,106,"~121","~122",4,"~13","~14",0,"~15",1,"~16","~290","~246",""],[652,106,"~121","~122",4,"~17","~3",0,"~16",1,"~18","~290","~246",""],[120,18,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~291","~292",""],[121,18,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~291","~292",""],[122,18,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~291","~292",""],[125,18,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~291","~292",""],[126,18,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~291","~292",""],[127,19,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~291","~293",""],[128,19,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~291","~293",""],[129,19,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~291","~293",""],[132,19,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~291","~293",""],[133,19,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~291","~293",""],[134,20,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~291","~294",""],[135,20,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~291","~294",""],[136,20,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~291","~294",""],[139,20,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~291","~294",""],[140,20,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~291","~294",""],[141,21,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~291","~295",""],[142,21,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~291","~295",""],[143,21,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~291","~295",""],[146,21,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~291","~295",""],[147,21,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~291","~295",""],[169,25,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~291","~296",""],[170,25,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~291","~296",""],[171,25,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~291","~296",""],[174,25,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~291","~296",""],[175,25,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~291","~296",""],[232,34,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~291","~297",""],[233,34,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~291","~297",""],[234,34,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~291","~297",""],[237,34,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~291","~297",""],[238,34,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~291","~297",""],[246,36,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~291","~298",""],[247,36,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~291","~298",""],[248,36,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~291","~298",""],[251,36,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~291","~298",""],[252,36,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~291","~298",""],[660,108,"~32","~33",13,"~2","~3",0,"~4",1,"~5","~291","~248",""],[661,108,"~32","~33",13,"~23","~24",0,"~5",1,"~11","~291","~248",""],[662,108,"~32","~33",13,"~9","~10",0,"~11",2,"~26","~291","~248",""],[663,108,"~32","~33",13,"~27","~28",0,"~26",1,"~31","~291","~248",""],[664,108,"~32","~33",13,"~29","~30",0,"~31",6,"~15","~291","~248",""],[665,108,"~32","~33",13,"~13","~14",0,"~15",1,"~16","~291","~248",""],[666,108,"~32","~33",13,"~17","~3",0,"~16",1,"~18","~291","~248",""],[674,110,"~299","~300",10,"~2","~3",0,"~4",1,"~5","~291","~301",""],[675,110,"~299","~300",10,"~23","~24",0,"~5",1,"~11","~291","~301",""],[676,110,"~299","~300",10,"~9","~10",0,"~11",2,"~26","~291","~301",""],[677,110,"~299","~300",10,"~27","~28",0,"~26",1,"~31","~291","~301",""],[678,110,"~299","~300",10,"~29","~30",0,"~31",6,"~15","~291","~301",""],[679,110,"~299","~300",10,"~13","~14",0,"~15",1,"~16","~291","~301",""],[680,110,"~299","~300",10,"~17","~3",0,"~16",1,"~18","~291","~301",""],[92,14,"~302","~303",1,"~2","~3",0,"~304",1,"~305","~306","","OK"],[93,14,"~302","~303",1,"~23","~24",0,"~305",1,"~307","~306","",""],[94,14,"~302","~303",1,"~9","~10",0,"~307",1,"~308","~306","",""],[95,14,"~302","~303",1,"~27","~28",0,"~308",1,"~309","~306","",""],[96,14,"~302","~303",1,"~29","~30",0,"~309",6,"~238","~306","",""],[97,14,"~302","~303",1,"~13","~14",0,"~238",1,"~310","~306","",""],[98,14,"~302","~303",1,"~17","~3",0,"~310",1,"~311","~306","",""],[757,127,"~70","~71",29,"~2","~3",0,"~4",1,"~5","~312","~203",""],[758,127,"~70","~71",29,"~23","~24",0,"~5",3,"~26","~312","~203",""],[759,127,"~70","~71",29,"~9","~10",0,"~11",5,"~148","~312","~203",""],[760,127,"~70","~71",29,"~27","~28",0,"~26",1,"~31","~312","~203",""],[761,127,"~70","~71",29,"~29","~30",0,"~31",12,"~157","~312","~203",""],[762,127,"~70","~71",29,"~13","~14",0,"~15",1,"~16","~312","~203",""],[763,127,"~70","~71",29,"~17","~3",0,"~16",1,"~18","~312","~203",""],[764,128,"~154","~155",9,"~2","~3",0,"~4",1,"~5","~312","~203",""],[765,128,"~154","~155",9,"~23","~24",0,"~5",1,"~11","~312","~203",""],[766,128,"~154","~155",9,"~9","~10",0,"~11",2,"~26","~312","~203",""],[767,128,"~154","~155",9,"~27","~28",0,"~26",1,"~31","~312","~203",""],[768,128,"~154","~155",9,"~29","~30",0,"~31",6,"~15","~312","~203",""],[769,128,"~154","~155",9,"~13","~14",0,"~15",1,"~16","~312","~203",""],[770,128,"~154","~155",9,"~17","~3",0,"~16",1,"~18","~312","~203",""],[771,129,"~313","~314",1,"~2","~3",0,"~4",1,"~5","~312","~203",""],[772,129,"~313","~314",1,"~23","~24",0,"~5",1,"~11","~312","~203",""],[773,129,"~313","~314",1,"~9","~10",0,"~11",1,"~45","~312","~203",""],[774,129,"~313","~314",1,"~27","~28",0,"~26",1,"~31","~312","~203",""],[775,129,"~313","~314",1,"~29","~30",0,"~31",6,"~15","~312","~203",""],[776,129,"~313","~314",1,"~13","~14",0,"~15",1,"~16","~312","~203",""],[777,129,"~313","~314",1,"~17","~3",0,"~16",1,"~18","~312","~203",""],[778,130,"~72","~73",5,"~2","~3",0,"~4",1,"~5","~312","~203",""],[779,130,"~72","~73",5,"~23","~24",0,"~5",1,"~11","~312","~203",""],[780,130,"~72","~73",5,"~9","~10",0,"~11",2,"~26","~312","~203",""],[781,130,"~72","~73",5,"~27","~28",0,"~26",1,"~31","~312","~203",""],[782,130,"~72","~73",5,"~29","~30",0,"~31",6,"~15","~312","~203",""],[783,130,"~72","~73",5,"~13","~14",0,"~15",1,"~16","~312","~203",""],[784,130,"~72","~73",5,"~17","~3",0,"~16",1,"~18","~312","~203",""],[785,131,"~315","~316",14,"~2","~3",0,"~4",1,"~5","~312","~317",""],[786,131,"~315","~316",14,"~23","~24",0,"~5",2,"~45","~312","~317",""],[790,131,"~315","~316",14,"~13","~14",0,"~15",1,"~16","~312","~317",""],[791,131,"~315","~316",14,"~17","~3",0,"~16",1,"~18","~312","~317",""],[814,136,"~318","~319",5,"~2","~3",0,"~4",1,"~5","~312","~203",""],[815,136,"~318","~319",5,"~23","~24",0,"~5",1,"~11","~312","~203",""],[819,136,"~318","~319",5,"~13","~14",0,"~15",1,"~16","~312","~203",""],[820,136,"~318","~319",5,"~17","~3",0,"~16",1,"~18","~312","~203",""],[821,137,"~320","~321",1,"~2","~3",0,"~4",1,"~5","~312","~203",""],[822,137,"~320","~321",1,"~23","~24",0,"~5",1,"~11","~312","~203",""],[823,137,"~320","~321",1,"~9","~10",0,"~11",1,"~45","~312","~203",""],[824,137,"~320","~321",1,"~27","~28",0,"~26",1,"~31","~312","~203",""],[825,137,"~320","~321",1,"~29","~30",0,"~31",6,"~15","~312","~203",""],[826,137,"~320","~321",1,"~13","~14",0,"~15",1,"~16","~312","~203",""],[827,137,"~320","~321",1,"~17","~3",0,"~16",1,"~18","~312","~203",""],[828,138,"~322","~323",6,"~2","~3",0,"~4",1,"~5","~312","~203",""],[829,138,"~322","~323",6,"~23","~24",0,"~5",1,"~11","~312","~203",""],[833,138,"~322","~323",6,"~13","~14",0,"~15",1,"~16","~312","~203",""],[834,138,"~322","~323",6,"~17","~3",0,"~16",1,"~18","~312","~203",""],[835,139,"~324","~325",3,"~2","~3",0,"~4",1,"~5","~312","~203",""],[836,139,"~324","~325",3,"~23","~24",0,"~5",1,"~11","~312","~203",""],[837,139,"~324","~325",3,"~9","~10",0,"~11",1,"~45","~312","~203",""],[838,139,"~324","~325",3,"~27","~28",0,"~26",1,"~31","~312","~203",""],[839,139,"~324","~325",3,"~29","~30",0,"~31",6,"~15","~312","~203",""],[840,139,"~324","~325",3,"~13","~14",0,"~15",1,"~16","~312","~203",""],[841,139,"~324","~325",3,"~17","~3",0,"~16",1,"~18","~312","~203",""],[849,141,"~326","~327",1,"~2","~3",0,"~4",1,"~5","~312","~203",""],[850,141,"~326","~327",1,"~23","~24",0,"~5",1,"~11","~312","~203",""],[851,141,"~326","~327",1,"~9","~10",0,"~11",1,"~45","~312","~203",""],[852,141,"~326","~327",1,"~27","~28",0,"~26",1,"~31","~312","~203",""],[853,141,"~326","~327",1,"~29","~30",0,"~31",6,"~15","~312","~203",""],[854,141,"~326","~327",1,"~13","~14",0,"~15",1,"~16","~312","~203",""],[855,141,"~326","~327",1,"~17","~3",0,"~16",1,"~18","~312","~203",""],[148,22,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~328","~329",""],[149,22,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~328","~329",""],[150,22,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~328","~329",""],[153,22,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~328","~329",""],[154,22,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~328","~329",""],[155,23,"~35","~36",4,"~2","~3",0,"~4",1,"~5","~328","~330",""],[156,23,"~35","~36",4,"~23","~24",0,"~5",1,"~11","~328","~330",""],[157,23,"~35","~36",4,"~9","~10",0,"~11",12,"~126","~328","~330",""],[160,23,"~35","~36",4,"~13","~14",0,"~15",1,"~16","~328","~330",""],[161,23,"~35","~36",4,"~17","~3",0,"~16",1,"~18","~328","~330",""],[273,51,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~328","~331","OK"],[274,51,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~328","~331",""],[275,51,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~328","~331",""],[278,51,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~328","~331",""],[279,51,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~328","~331",""],[280,52,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~328","~332",""],[281,52,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~328","~332",""],[282,52,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~328","~332",""],[285,52,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~328","~332",""],[286,52,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~328","~332",""],[287,53,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~328","~333",""],[288,53,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~328","~333",""],[289,53,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~328","~333",""],[292,53,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~328","~333",""],[293,53,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~328","~333",""],[294,54,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~328","~334",""],[295,54,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~328","~334",""],[296,54,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~328","~334",""],[299,54,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~328","~334",""],[300,54,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~328","~334",""],[863,143,"~335","~336",3,"~2","~3",0,"~4",1,"~5","~328","~44",""],[864,143,"~335","~336",3,"~23","~24",0,"~5",1,"~11","~328","~44",""],[865,143,"~335","~336",3,"~9","~10",0,"~11",1,"~45","~328","~44",""],[868,143,"~335","~336",3,"~13","~14",0,"~15",1,"~16","~328","~44",""],[869,143,"~335","~336",3,"~17","~3",0,"~16",1,"~18","~328","~44",""],[870,144,"~337","~338",3,"~2","~3",0,"~4",1,"~5","~328","~44",""],[871,144,"~337","~338",3,"~23","~24",0,"~5",1,"~11","~328","~44",""],[875,144,"~337","~338",3,"~13","~14",0,"~15",1,"~16","~328","~44",""],[876,144,"~337","~338",3,"~17","~3",0,"~16",1,"~18","~328","~44",""],[877,145,"~339","~340",1,"~2","~3",0,"~4",1,"~5","~328","~44",""],[878,145,"~339","~340",1,"~23","~24",0,"~5",1,"~11","~328","~44",""],[879,145,"~339","~340",1,"~9","~10",0,"~11",1,"~45","~328","~44",""],[880,145,"~339","~340",1,"~27","~28",0,"~26",1,"~31","~328","~44",""],[881,145,"~339","~340",1,"~29","~30",0,"~31",6,"~15","~328","~44",""],[882,145,"~339","~340",1,"~13","~14",0,"~15",1,"~16","~328","~44",""],[883,145,"~339","~340",1,"~17","~3",0,"~16",1,"~18","~328","~44",""],[799,133,"~215","~216",3,"~2","~3",0,"~4",1,"~5","~341","~317",""],[800,133,"~215","~216",3,"~23","~24",0,"~5",1,"~11","~341","~317",""],[801,133,"~215","~216",3,"~9","~10",0,"~11",1,"~45","~341","~317",""],[802,133,"~215","~216",3,"~27","~28",0,"~26",1,"~31","~341","~317",""],[803,133,"~215","~216",3,"~29","~30",0,"~31",6,"~15","~341","~317",""],[804,133,"~215","~216",3,"~13","~14",0,"~15",1,"~16","~341","~317",""],[805,133,"~215","~216",3,"~17","~3",0,"~16",1,"~18","~341","~317",""],[806,134,"~121","~122",10,"~2","~3",0,"~4",1,"~5","~341","~317",""],[807,134,"~121","~122",10,"~23","~24",0,"~5",1,"~11","~341","~317",""],[808,134,"~121","~122",10,"~9","~10",0,"~11",1,"~45","~341","~317",""],[809,134,"~121","~122",10,"~27","~28",0,"~26",1,"~31","~341","~317",""],[810,134,"~121","~122",10,"~29","~30",0,"~31",6,"~15","~341","~317",""],[811,134,"~121","~122",10,"~13","~14",0,"~15",1,"~16","~341","~317",""],[812,134,"~121","~122",10,"~17","~3",0,"~16",1,"~18","~341","~317",""],[308,56,"~342","~343",10,"~17","~3",0,"~4",10,"~111","~344","~182",""],[708,120,"~35","~36",3,"~2","~3",0,"~4",1,"~5","~345","~223",""],[709,120,"~35","~36",3,"~23","~24",0,"~5",1,"~11","~345","~223",""],[710,120,"~35","~36",3,"~9","~10",0,"~11",6,"~12","~345","~223",""],[713,120,"~35","~36",3,"~13","~14",0,"~15",1,"~16","~345","~223",""],[714,120,"~35","~36",3,"~17","~3",0,"~16",1,"~18","~345","~223",""],[715,121,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~345","~223",""],[716,121,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~345","~223",""],[717,121,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~345","~223",""],[720,121,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~345","~223",""],[721,121,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~345","~223",""],[729,123,"~35","~36",2,"~2","~3",0,"~4",1,"~5","~345","~346",""],[730,123,"~35","~36",2,"~23","~24",0,"~5",1,"~11","~345","~346",""],[731,123,"~35","~36",2,"~9","~10",0,"~11",6,"~12","~345","~346",""],[734,123,"~35","~36",2,"~13","~14",0,"~15",1,"~16","~345","~346",""],[735,123,"~35","~36",2,"~17","~3",0,"~16",1,"~18","~345","~346",""],[736,124,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~345","~347",""],[737,124,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~345","~347",""],[738,124,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~345","~347",""],[741,124,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~345","~347",""],[742,124,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~345","~347",""],[743,125,"~35","~36",1,"~2","~3",0,"~4",1,"~5","~345","~348",""],[744,125,"~35","~36",1,"~23","~24",0,"~5",1,"~11","~345","~348",""],[745,125,"~35","~36",1,"~9","~10",0,"~11",6,"~12","~345","~348",""],[748,125,"~35","~36",1,"~13","~14",0,"~15",1,"~16","~345","~348",""],[749,125,"~35","~36",1,"~17","~3",0,"~16",1,"~18","~345","~348",""]]};
+
+    // =========================================================================
+    // 2. ESTADO GLOBAL DA APLICAÇÃO
+    // =========================================================================
+    const state = {
+      rawData: [],
+      filteredData: [],
+      sourceName: 'cronograma_producao_2026-11-18 (1).csv',
+      activeTab: 'dashboards',
+      ganttColorBy: 'Atividade',
+      prioSortDir: 'asc',
+      expandedPrioGroups: new Set(),
+      tableViewMode: 'flat',
+      sortCol: 'Prio',
+      sortDir: 'asc',
+      currentPage: 1,
+      pageSize: 50,
+      filters: {
+        search: '',
+        condicao: new Set(),
+        atividade: new Set(),
+        responsaveis: new Set(),
+        prioMin: 0,
+        prioMax: 999,
+        dateStart: '',
+        dateEnd: ''
+      },
+      charts: {
+        etapa: null,
+        condicao: null,
+        responsavel: null,
+        tempo: null
+      }
+    };
+
+    const STATUS_COLORS = {
+      'ATRASO': '#ef4444',
+      'OK': '#10b981',
+      'Pendente': '#64748b'
+    };
+
+    const ACTIVITY_PALETTE = [
+      '#0d9488', '#0284c7', '#6366f1', '#f59e0b',
+      '#8b5cf6', '#ec4899', '#14b8a6', '#f97316', '#64748b'
+    ];
+
+    const DEFAULT_ROUTING_STAGES = [
+      { atividade: 'Recebimento / Desembalagem', responsaveis: 'Geoge / Silvanildo', duracao: 1, checked: true },
+      { atividade: 'Montagem', responsaveis: 'Cleidson / Roberval / Serviços', duracao: 2, checked: true },
+      { atividade: 'Teste', responsaveis: 'Cleidson', duracao: 2, checked: true },
+      { atividade: 'Jateamento', responsaveis: 'Antonio Joval', duracao: 1, checked: true },
+      { atividade: 'Pintura', responsaveis: 'Jucimário', duracao: 6, checked: true },
+      { atividade: 'Inspeção de Qualidade', responsaveis: 'Marcio Santos', duracao: 1, checked: true },
+      { atividade: 'Embalagem / Faturamento / NF', responsaveis: 'Geoge / Silvanildo', duracao: 1, checked: true }
+    ];
+
+    // =========================================================================
+    // 3. DECODIFICAÇÃO E NORMALIZAÇÃO DE DADOS
+    // =========================================================================
+    function decodeInitialData(packed) {
+      const dict = packed.d;
+      const cols = packed.c;
+      return packed.r.map((rowArr, idx) => {
+        const obj = { _uid: idx + 1 };
+        cols.forEach((colName, cIdx) => {
+          let val = rowArr[cIdx];
+          if (typeof val === 'string' && val.startsWith('~')) {
+            const refIdx = Number(val.slice(1));
+            val = dict[refIdx] !== undefined ? dict[refIdx] : val;
+          }
+          obj[colName] = val;
+        });
+        return normalizeRecord(obj, idx + 1);
+      });
+    }
+
+    function normalizeRecord(raw, fallbackId) {
+      const id = Number(raw['ID'] || raw['id'] || fallbackId) || fallbackId;
+      const prio = Number(raw['Prio'] ?? raw['prio'] ?? 0) || 0;
+      const qtd = Number(raw['Qtd'] ?? raw['qtd'] ?? 0) || 0;
+      const prog = Math.min(100, Math.max(0, Number(raw['Progresso (%)'] ?? raw['Progresso'] ?? 0) || 0));
+      const dur = Number(raw['Duracao (Dias)'] ?? raw['Duracao'] ?? 0) || 0;
+
+      const condRaw = String(raw['Condicao'] ?? raw['Condição'] ?? '').trim();
+      const condicao = condRaw === '' ? 'Pendente' : condRaw;
+
+      const respRaw = String(raw['Responsaveis'] ?? raw['Responsáveis'] ?? '').trim();
+      const responsaveis = respRaw === '' ? 'Não atribuído' : respRaw;
+
+      const ativRaw = String(raw['Atividade'] ?? '').trim();
+      const atividade = ativRaw === '' ? '(Sem etapa definida)' : ativRaw;
+
+      return {
+        _uid: raw._uid || fallbackId,
+        'ID': id,
+        'Prio': prio,
+        'Material': String(raw['Material'] ?? '').trim(),
+        'Item': String(raw['Item'] ?? '').trim(),
+        'Qtd': qtd,
+        'Atividade': atividade,
+        'Responsaveis': responsaveis,
+        'Progresso (%)': prog,
+        'Inicio': normalizeDateStr(raw['Inicio']),
+        'Duracao (Dias)': dur,
+        'Termino': normalizeDateStr(raw['Termino']),
+        'Contrato': String(raw['Contrato'] ?? '').trim(),
+        'Obs': String(raw['Obs'] ?? '').trim(),
+        'Condicao': condicao
+      };
+    }
+
+    function normalizeDateStr(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      // Support DD/MM/YYYY
+      const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+      if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+      return s;
+    }
+
+    function formatDateBR(isoStr) {
+      if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || '-';
+      const [y, m, d] = isoStr.split('-');
+      return `${d}/${m}/${y}`;
+    }
+
+    function addDaysToISO(isoStr, days) {
+      if (!isoStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoStr)) return isoStr || '';
+      const dt = new Date(isoStr + 'T12:00:00');
+      dt.setDate(dt.getDate() + (Number(days) || 0));
+      return dt.toISOString().slice(0, 10);
+    }
+
+    // =========================================================================
+    // 4. UI HELPERS & TOASTS
+    // =========================================================================
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = type === 'error'
+        ? 'bg-red-600 text-white border-red-700'
+        : type === 'info'
+        ? 'bg-slate-800 text-white border-slate-700'
+        : 'bg-emerald-600 text-white border-emerald-700';
+
+      el.className = `pointer-events-auto flex items-center gap-2.5 px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold transition-all duration-300 transform translate-y-2 opacity-0 ${colors}`;
+      el.innerHTML = `<span>${message}</span>`;
+      container.appendChild(el);
+
+      requestAnimationFrame(() => {
+        el.classList.remove('translate-y-2', 'opacity-0');
+      });
+
+      setTimeout(() => {
+        el.classList.add('opacity-0', 'translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 3200);
+    }
+
+    // =========================================================================
+    // 5. CONSTRUÇÃO DOS FILTROS DA BARRA LATERAL
+    // =========================================================================
+    function rebuildFilterOptions(resetSelections = true) {
+      const data = state.rawData;
+      const condicoes = [...new Set(data.map(r => r.Condicao))].sort();
+      const atividades = [...new Set(data.map(r => r.Atividade))].sort();
+      const responsaveis = [...new Set(data.map(r => r.Responsaveis))].sort();
+
+      if (resetSelections) {
+        state.filters.condicao = new Set(condicoes);
+        state.filters.atividade = new Set(atividades);
+        state.filters.responsaveis = new Set(responsaveis);
+        state.filters.search = '';
+        document.getElementById('filter-search').value = '';
+
+        const prios = data.map(r => r.Prio).filter(n => !isNaN(n));
+        const minP = prios.length ? Math.min(...prios) : 0;
+        const maxP = prios.length ? Math.max(...prios) : 100;
+        state.filters.prioMin = minP;
+        state.filters.prioMax = maxP;
+        document.getElementById('filter-prio-min').value = minP;
+        document.getElementById('filter-prio-max').value = maxP;
+
+        const validDates = data.flatMap(r => [r.Inicio, r.Termino]).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+        const minD = validDates.length ? validDates[0] : '';
+        const maxD = validDates.length ? validDates[validDates.length - 1] : '';
+        state.filters.dateStart = minD;
+        state.filters.dateEnd = maxD;
+        document.getElementById('filter-date-start').value = minD;
+        document.getElementById('filter-date-end').value = maxD;
+      }
+
+      renderCheckboxGroup('filter-condicao-list', condicoes, state.filters.condicao, 'condicao');
+      renderCheckboxGroup('filter-atividade-list', atividades, state.filters.atividade, 'atividade');
+      renderCheckboxGroup('filter-responsaveis-list', responsaveis, state.filters.responsaveis, 'responsaveis');
+    }
+
+    function renderCheckboxGroup(containerId, items, selectedSet, filterKey) {
+      const container = document.getElementById(containerId);
+      container.innerHTML = items.map(item => {
+        const checked = selectedSet.has(item) ? 'checked' : '';
+        const badgeColor = filterKey === 'condicao'
+          ? (item === 'ATRASO' ? 'bg-red-100 text-red-700' : item === 'OK' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-700')
+          : '';
+        return `
+          <label class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-slate-100 cursor-pointer select-none">
+            <input type="checkbox" data-filter-group="${filterKey}" value="${escapeHtml(item)}" ${checked} class="rounded text-brand-600 focus:ring-brand-500 border-slate-300" />
+            <span class="text-xs text-slate-700 truncate ${badgeColor ? 'px-1.5 py-0.5 rounded font-semibold ' + badgeColor : ''}" title="${escapeHtml(item)}">${escapeHtml(item)}</span>
+          </label>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // 6. APLICAÇÃO DOS FILTROS E ATUALIZAÇÃO GERAL
+    // =========================================================================
+    function applyFiltersAndRender(resetPage = true) {
+      const f = state.filters;
+      const term = f.search.trim().toLowerCase();
+
+      state.filteredData = state.rawData.filter(row => {
+        if (!f.condicao.has(row.Condicao)) return false;
+        if (!f.atividade.has(row.Atividade)) return false;
+        if (!f.responsaveis.has(row.Responsaveis)) return false;
+        if (row.Prio < f.prioMin || row.Prio > f.prioMax) return false;
+
+        if (f.dateStart && row.Inicio && row.Inicio < f.dateStart) return false;
+        if (f.dateEnd && row.Inicio && row.Inicio > f.dateEnd) return false;
+
+        if (term) {
+          const hay = `${row.ID} ${row.Material} ${row.Item} ${row.Obs} ${row.Contrato}`.toLowerCase();
+          if (!hay.includes(term)) return false;
+        }
+        return true;
+      });
+
+      if (resetPage) state.currentPage = 1;
+
+      document.getElementById('header-source-name').textContent = state.sourceName;
+      document.getElementById('header-total-base').textContent = state.rawData.length.toLocaleString('pt-BR');
+
+      updateKPIs();
+      updateDashboardCharts();
+      renderPriorityGroups();
+      populateGanttMaterialSelect();
+      renderGantt();
+      renderTable();
+    }
+
+    // =========================================================================
+    // 6B. AGRUPAMENTO POR PRIORIDADE & REORDENAÇÃO DE GRUPOS
+    // =========================================================================
+    function renderPriorityGroups() {
+      const container = document.getElementById('priority-groups-container');
+      const countEl = document.getElementById('prio-groups-count');
+      if (!container) return;
+
+      const groupMap = new Map();
+      state.filteredData.forEach(row => {
+        const p = Number(row.Prio) || 0;
+        if (!groupMap.has(p)) groupMap.set(p, []);
+        groupMap.get(p).push(row);
+      });
+
+      const dir = state.prioSortDir === 'asc' ? 1 : -1;
+      const sortedPrios = [...groupMap.keys()].sort((a, b) => (a - b) * dir);
+      countEl.textContent = sortedPrios.length.toLocaleString('pt-BR');
+
+      if (sortedPrios.length === 0) {
+        container.innerHTML = `<div class="bg-white border border-slate-200 rounded-2xl p-10 text-center text-xs text-slate-500">Nenhum grupo de prioridade encontrado com os filtros atuais.</div>`;
+        return;
+      }
+
+      container.innerHTML = sortedPrios.map((prio, idx) => {
+        const tasks = groupMap.get(prio).slice().sort((a, b) => a.ID - b.ID);
+        const first = tasks[0];
+        const materials = [...new Set(tasks.map(t => t.Material).filter(Boolean))];
+        const items = [...new Set(tasks.map(t => t.Item).filter(Boolean))];
+        const contratos = [...new Set(tasks.map(t => t.Contrato).filter(Boolean))];
+        const obsList = [...new Set(tasks.map(t => t.Obs).filter(Boolean))];
+
+        // Sum Qtd per unique material/item or take max if repeated across stages
+        const totalQtd = first ? first.Qtd : 0;
+        const avgProg = tasks.reduce((acc, t) => acc + (Number(t['Progresso (%)']) || 0), 0) / tasks.length;
+        const hasDelay = tasks.some(t => t.Condicao === 'ATRASO');
+        const allOk = tasks.every(t => t.Condicao === 'OK');
+
+        const validStarts = tasks.map(t => t.Inicio).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+        const validEnds = tasks.map(t => t.Termino).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+        const periodStr = validStarts.length
+          ? `${formatDateBR(validStarts[0])} → ${formatDateBR(validEnds[validEnds.length - 1] || validStarts[validStarts.length - 1])}`
+          : 'Sem datas';
+
+        const isExpanded = state.expandedPrioGroups.has(prio);
+        const prevPrio = idx > 0 ? sortedPrios[idx - 1] : null;
+        const nextPrio = idx < sortedPrios.length - 1 ? sortedPrios[idx + 1] : null;
+
+        const statusBadge = hasDelay
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700 border border-red-200">ATRASO</span>`
+          : allOk
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 border border-emerald-200">CONCLUÍDO / OK</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">EM ANDAMENTO</span>`;
+
+        const stagesRowsHtml = isExpanded ? `
+          <div class="border-t border-slate-200 bg-slate-50/70 p-3 sm:p-4 overflow-x-auto">
+            <table class="min-w-full divide-y divide-slate-200 text-xs bg-white rounded-xl border border-slate-200 overflow-hidden">
+              <thead class="bg-slate-100 text-slate-600 font-semibold">
+                <tr>
+                  <th class="px-3 py-2 text-left">ID</th>
+                  <th class="px-3 py-2 text-left">Etapa / Atividade</th>
+                  <th class="px-3 py-2 text-left">Responsáveis</th>
+                  <th class="px-3 py-2 text-left">Período</th>
+                  <th class="px-3 py-2 text-center">Progresso</th>
+                  <th class="px-3 py-2 text-center">Condição</th>
+                  <th class="px-3 py-2 text-center">Mover p/ Grupo Prio</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200">
+                ${tasks.map(t => {
+                  const cStyle = t.Condicao === 'ATRASO'
+                    ? 'bg-red-50 text-red-700 border-red-300'
+                    : t.Condicao === 'OK'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                    : 'bg-slate-100 text-slate-700 border-slate-300';
+                  return `
+                    <tr class="hover:bg-slate-50">
+                      <td class="px-3 py-2 font-mono text-slate-500 whitespace-nowrap">#${t.ID}</td>
+                      <td class="px-3 py-2 font-semibold text-slate-800 whitespace-nowrap">${escapeHtml(t.Atividade)}</td>
+                      <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(t.Responsaveis)}</td>
+                      <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${formatDateBR(t.Inicio)} → ${formatDateBR(t.Termino)} <span class="text-slate-400">(${t['Duracao (Dias)']}d)</span></td>
+                      <td class="px-3 py-2 text-center whitespace-nowrap">
+                        <input type="number" min="0" max="100" value="${t['Progresso (%)']}"
+                               data-group-task-uid="${t._uid}" data-group-task-field="Progresso (%)"
+                               class="w-14 px-1.5 py-0.5 text-center border border-slate-300 rounded-lg font-semibold" />%
+                      </td>
+                      <td class="px-3 py-2 text-center whitespace-nowrap">
+                        <select data-group-task-uid="${t._uid}" data-group-task-field="Condicao"
+                                class="px-2 py-0.5 rounded-lg border font-bold text-[11px] cursor-pointer ${cStyle}">
+                          <option value="ATRASO" ${t.Condicao === 'ATRASO' ? 'selected' : ''}>ATRASO</option>
+                          <option value="OK" ${t.Condicao === 'OK' ? 'selected' : ''}>OK</option>
+                          <option value="Pendente" ${t.Condicao === 'Pendente' ? 'selected' : ''}>Pendente</option>
+                        </select>
+                      </td>
+                      <td class="px-3 py-2 text-center whitespace-nowrap">
+                        <div class="inline-flex items-center gap-1">
+                          <input type="number" min="1" value="${t.Prio}"
+                                 data-move-single-uid="${t._uid}"
+                                 class="w-16 px-2 py-0.5 text-center border border-slate-300 rounded-lg font-bold text-slate-800 focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                                 title="Digite a nova prioridade desta tarefa individual" />
+                        </div>
+                      </td>
+                    </tr>
+                  `;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        ` : '';
+
+        return `
+          <div class="bg-white rounded-2xl border ${hasDelay ? 'border-red-200' : 'border-slate-200'} shadow-xs overflow-hidden transition">
+            <div class="p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+              <!-- Left: Expand button + Prio Badge + Material info -->
+              <div class="flex items-start sm:items-center gap-3 flex-1 min-w-[260px]">
+                <button type="button" data-toggle-prio-group="${prio}" class="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer shrink-0" title="Expandir / Recolher etapas">
+                  <i data-lucide="${isExpanded ? 'chevron-down' : 'chevron-right'}" class="w-4 h-4"></i>
+                </button>
+
+                <div class="px-3 py-1.5 rounded-xl bg-slate-900 text-white font-bold text-xs sm:text-sm shrink-0 shadow-xs">
+                  Prio #${prio}
+                </div>
+
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-center gap-2">
+                    <span class="font-bold text-slate-900 text-xs sm:text-sm truncate">${escapeHtml(materials.join(' / ') || '(Sem Material)')}</span>
+                    ${statusBadge}
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 border border-sky-200">${tasks.length} etapa(s)</span>
+                    <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200">Qtd: ${totalQtd}</span>
+                  </div>
+                  <p class="text-xs text-slate-600 truncate mt-0.5" title="${escapeHtml(items.join(' | '))}">${escapeHtml(items.join(' | '))}</p>
+                  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 mt-1">
+                    <span>📅 ${periodStr}</span>
+                    ${contratos.length ? `<span>📄 Contrato: <strong>${escapeHtml(contratos.join(', '))}</strong></span>` : ''}
+                    ${obsList.length ? `<span>💬 ${escapeHtml(obsList.join(' • '))}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+
+              <!-- Middle: Progress bar -->
+              <div class="w-full sm:w-36 px-1">
+                <div class="flex justify-between text-[11px] font-semibold text-slate-600 mb-1">
+                  <span>Progresso</span>
+                  <span>${avgProg.toFixed(0)}%</span>
+                </div>
+                <div class="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
+                  <div class="bg-emerald-500 h-2 rounded-full transition-all" style="width:${Math.min(100, avgProg)}%"></div>
+                </div>
+              </div>
+
+              <!-- Right: Change Priority Group Controls -->
+              <div class="flex items-center gap-1.5 bg-slate-50 p-1.5 rounded-xl border border-slate-200 shrink-0">
+                <button type="button" data-swap-prio="${prio}" data-swap-target="${prevPrio ?? ''}" ${prevPrio === null ? 'disabled' : ''}
+                        class="p-1.5 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200 disabled:opacity-35 transition cursor-pointer"
+                        title="${prevPrio !== null ? `Trocar posição com Prio #${prevPrio}` : 'Já está no topo'}">
+                  <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+                </button>
+                <button type="button" data-swap-prio="${prio}" data-swap-target="${nextPrio ?? ''}" ${nextPrio === null ? 'disabled' : ''}
+                        class="p-1.5 rounded-lg bg-white hover:bg-brand-50 text-slate-700 hover:text-brand-700 border border-slate-200 disabled:opacity-35 transition cursor-pointer"
+                        title="${nextPrio !== null ? `Trocar posição com Prio #${nextPrio}` : 'Já está no final'}">
+                  <i data-lucide="arrow-down" class="w-3.5 h-3.5"></i>
+                </button>
+
+                <div class="flex items-center gap-1 pl-1 border-l border-slate-200">
+                  <input type="number" min="1" value="${prio}" id="input-group-prio-${prio}"
+                         data-group-prio-input="${prio}"
+                         class="w-16 px-2 py-1 text-center bg-white border border-slate-300 rounded-lg text-xs font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none"
+                         title="Novo número de prioridade para todo o grupo" />
+                  <button type="button" data-apply-group-prio="${prio}"
+                          class="px-2.5 py-1 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition cursor-pointer">
+                    Aplicar
+                  </button>
+                </div>
+              </div>
+            </div>
+            ${stagesRowsHtml}
+          </div>
+        `;
+      }).join('');
+
+      lucide.createIcons();
+    }
+
+    function changeEntirePriorityGroup(oldPrio, newPrio) {
+      oldPrio = Number(oldPrio);
+      newPrio = Number(newPrio);
+      if (!newPrio || newPrio < 1 || oldPrio === newPrio) return;
+
+      let count = 0;
+      state.rawData.forEach(r => {
+        if (Number(r.Prio) === oldPrio) {
+          r.Prio = newPrio;
+          count++;
+        }
+      });
+
+      if (state.expandedPrioGroups.has(oldPrio)) {
+        state.expandedPrioGroups.delete(oldPrio);
+        state.expandedPrioGroups.add(newPrio);
+      }
+
+      // Expand filter prio range if needed
+      if (newPrio < state.filters.prioMin) {
+        state.filters.prioMin = newPrio;
+        document.getElementById('filter-prio-min').value = newPrio;
+      }
+      if (newPrio > state.filters.prioMax) {
+        state.filters.prioMax = newPrio;
+        document.getElementById('filter-prio-max').value = newPrio;
+      }
+
+      applyFiltersAndRender(false);
+      showToast(`Grupo Prio #${oldPrio} movido para Prio #${newPrio} (${count} etapas atualizadas)!`);
+    }
+
+    function swapPriorityGroups(prioA, prioB) {
+      prioA = Number(prioA);
+      prioB = Number(prioB);
+      if (!prioA || !prioB || prioA === prioB) return;
+
+      state.rawData.forEach(r => {
+        if (Number(r.Prio) === prioA) {
+          r.Prio = prioB;
+        } else if (Number(r.Prio) === prioB) {
+          r.Prio = prioA;
+        }
+      });
+
+      const hadA = state.expandedPrioGroups.has(prioA);
+      const hadB = state.expandedPrioGroups.has(prioB);
+      state.expandedPrioGroups.delete(prioA);
+      state.expandedPrioGroups.delete(prioB);
+      if (hadA) state.expandedPrioGroups.add(prioB);
+      if (hadB) state.expandedPrioGroups.add(prioA);
+
+      applyFiltersAndRender(false);
+      showToast(`Posições trocadas: Prio #${prioA} ↔ Prio #${prioB}!`, 'info');
+    }
+
+    function normalizePrioritySequence() {
+      const uniquePrios = [...new Set(state.rawData.map(r => Number(r.Prio) || 0))].sort((a, b) => a - b);
+      const mapOldToNew = new Map();
+      uniquePrios.forEach((p, idx) => mapOldToNew.set(p, idx + 1));
+
+      const newExpanded = new Set();
+      state.rawData.forEach(r => {
+        const oldP = Number(r.Prio) || 0;
+        const newP = mapOldToNew.get(oldP);
+        if (state.expandedPrioGroups.has(oldP)) newExpanded.add(newP);
+        r.Prio = newP;
+      });
+      state.expandedPrioGroups = newExpanded;
+
+      state.filters.prioMin = 1;
+      state.filters.prioMax = uniquePrios.length;
+      document.getElementById('filter-prio-min').value = 1;
+      document.getElementById('filter-prio-max').value = uniquePrios.length;
+
+      applyFiltersAndRender(false);
+      showToast(`${uniquePrios.length} grupos reordenados sequencialmente (1 a ${uniquePrios.length})!`);
+    }
+
+    // =========================================================================
+    // 7. ATUALIZAÇÃO DOS KPIS
+    // =========================================================================
+    function updateKPIs() {
+      const rows = state.filteredData;
+      const total = rows.length;
+      const totalBase = state.rawData.length;
+
+      const uniqueMaterials = new Set(rows.map(r => r.Material).filter(Boolean)).size;
+      const totalPieces = rows.reduce((acc, r) => acc + (Number(r.Qtd) || 0), 0);
+      const delayedCount = rows.filter(r => r.Condicao === 'ATRASO').length;
+      const delayedPct = total > 0 ? (delayedCount / total) * 100 : 0;
+
+      const avgDuration = total > 0
+        ? rows.reduce((acc, r) => acc + (Number(r['Duracao (Dias)']) || 0), 0) / total
+        : 0;
+
+      const avgProgress = total > 0
+        ? rows.reduce((acc, r) => acc + (Number(r['Progresso (%)']) || 0), 0) / total
+        : 0;
+
+      document.getElementById('kpi-total-tarefas').textContent = total.toLocaleString('pt-BR');
+      document.getElementById('kpi-total-sub').textContent = `de ${totalBase.toLocaleString('pt-BR')} na base`;
+      document.getElementById('kpi-materiais-unicos').textContent = uniqueMaterials.toLocaleString('pt-BR');
+      document.getElementById('kpi-qtd-pecas').textContent = totalPieces.toLocaleString('pt-BR');
+      document.getElementById('kpi-atraso-qtd').textContent = delayedCount.toLocaleString('pt-BR');
+      document.getElementById('kpi-atraso-pct').textContent = `${delayedPct.toFixed(1)}%`;
+      document.getElementById('kpi-duracao-media').textContent = `${avgDuration.toFixed(1)} d`;
+      document.getElementById('kpi-progresso-medio').textContent = `${avgProgress.toFixed(1)}%`;
+      document.getElementById('kpi-progresso-bar').style.width = `${Math.min(100, avgProgress)}%`;
+    }
+
+    // =========================================================================
+    // 8. GRÁFICOS ANALÍTICOS (CHART.JS)
+    // =========================================================================
+    function updateDashboardCharts() {
+      const rows = state.filteredData;
+
+      // --- Gráfico 1: Tarefas por Etapa / Atividade e Condição ---
+      const etapaTotals = {};
+      rows.forEach(r => {
+        if (!etapaTotals[r.Atividade]) {
+          etapaTotals[r.Atividade] = { ATRASO: 0, OK: 0, Pendente: 0, total: 0 };
+        }
+        const st = ['ATRASO', 'OK', 'Pendente'].includes(r.Condicao) ? r.Condicao : 'Pendente';
+        etapaTotals[r.Atividade][st]++;
+        etapaTotals[r.Atividade].total++;
+      });
+
+      const sortedEtapas = Object.keys(etapaTotals).sort((a, b) => etapaTotals[b].total - etapaTotals[a].total);
+
+      if (state.charts.etapa) state.charts.etapa.destroy();
+      state.charts.etapa = new Chart(document.getElementById('chart-etapa'), {
+        type: 'bar',
+        data: {
+          labels: sortedEtapas,
+          datasets: [
+            {
+              label: 'ATRASO',
+              data: sortedEtapas.map(e => etapaTotals[e].ATRASO),
+              backgroundColor: STATUS_COLORS.ATRASO,
+              borderRadius: 4
+            },
+            {
+              label: 'OK',
+              data: sortedEtapas.map(e => etapaTotals[e].OK),
+              backgroundColor: STATUS_COLORS.OK,
+              borderRadius: 4
+            },
+            {
+              label: 'Pendente',
+              data: sortedEtapas.map(e => etapaTotals[e].Pendente),
+              backgroundColor: STATUS_COLORS.Pendente,
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } }
+          },
+          scales: {
+            x: { stacked: true, grid: { color: '#e2e8f0' }, ticks: { font: { size: 11 } } },
+            y: { stacked: true, grid: { display: false }, ticks: { font: { size: 11 } } }
+          }
+        }
+      });
+
+      // --- Gráfico 2: Distribuição Geral por Condição (Doughnut) ---
+      const condCounts = { ATRASO: 0, OK: 0, Pendente: 0 };
+      rows.forEach(r => {
+        const key = condCounts[r.Condicao] !== undefined ? r.Condicao : 'Pendente';
+        condCounts[key]++;
+      });
+
+      if (state.charts.condicao) state.charts.condicao.destroy();
+      state.charts.condicao = new Chart(document.getElementById('chart-condicao'), {
+        type: 'doughnut',
+        data: {
+          labels: ['ATRASO', 'OK', 'Pendente'],
+          datasets: [{
+            data: [condCounts.ATRASO, condCounts.OK, condCounts.Pendente],
+            backgroundColor: [STATUS_COLORS.ATRASO, STATUS_COLORS.OK, STATUS_COLORS.Pendente],
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          cutout: '62%',
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, padding: 14, font: { size: 11 } } }
+          }
+        }
+      });
+
+      // --- Gráfico 3: Carga de Trabalho por Responsável ---
+      const respMap = {};
+      rows.forEach(r => {
+        if (!respMap[r.Responsaveis]) {
+          respMap[r.Responsaveis] = { tarefas: 0, dias: 0 };
+        }
+        respMap[r.Responsaveis].tarefas++;
+        respMap[r.Responsaveis].dias += Number(r['Duracao (Dias)']) || 0;
+      });
+      const sortedResp = Object.keys(respMap).sort((a, b) => respMap[b].tarefas - respMap[a].tarefas);
+
+      if (state.charts.responsavel) state.charts.responsavel.destroy();
+      state.charts.responsavel = new Chart(document.getElementById('chart-responsavel'), {
+        type: 'bar',
+        data: {
+          labels: sortedResp,
+          datasets: [
+            {
+              label: 'Qtd. Tarefas',
+              data: sortedResp.map(k => respMap[k].tarefas),
+              backgroundColor: '#0d9488',
+              borderRadius: 4
+            },
+            {
+              label: 'Dias Alocados',
+              data: sortedResp.map(k => respMap[k].dias),
+              backgroundColor: '#38bdf8',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } }
+          },
+          scales: {
+            x: { grid: { color: '#e2e8f0' }, ticks: { font: { size: 11 } } },
+            y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+          }
+        }
+      });
+
+      // --- Gráfico 4: Volume de Atividades por Mês/Semana de Início ---
+      const groupMode = document.getElementById('chart-tempo-agrupamento').value;
+      const periodMap = {};
+
+      rows.forEach(r => {
+        if (!r.Inicio || !/^\d{4}-\d{2}-\d{2}$/.test(r.Inicio)) return;
+        let bucket = r.Inicio.slice(0, 7); // YYYY-MM
+        if (groupMode === 'week') {
+          const dt = new Date(r.Inicio + 'T00:00:00');
+          const day = dt.getDay();
+          const diff = dt.getDate() - day + (day === 0 ? -6 : 1);
+          const monday = new Date(dt.setDate(diff));
+          bucket = monday.toISOString().slice(0, 10);
+        }
+        if (!periodMap[bucket]) {
+          periodMap[bucket] = { ATRASO: 0, OK: 0, Pendente: 0 };
+        }
+        const st = ['ATRASO', 'OK', 'Pendente'].includes(r.Condicao) ? r.Condicao : 'Pendente';
+        periodMap[bucket][st]++;
+      });
+
+      const sortedBuckets = Object.keys(periodMap).sort();
+      const formattedLabels = sortedBuckets.map(b => {
+        if (groupMode === 'month') {
+          const [y, m] = b.split('-');
+          return `${m}/${y}`;
+        }
+        return formatDateBR(b);
+      });
+
+      if (state.charts.tempo) state.charts.tempo.destroy();
+      state.charts.tempo = new Chart(document.getElementById('chart-tempo'), {
+        type: 'bar',
+        data: {
+          labels: formattedLabels,
+          datasets: [
+            {
+              label: 'ATRASO',
+              data: sortedBuckets.map(b => periodMap[b].ATRASO),
+              backgroundColor: STATUS_COLORS.ATRASO,
+              borderRadius: 3
+            },
+            {
+              label: 'OK',
+              data: sortedBuckets.map(b => periodMap[b].OK),
+              backgroundColor: STATUS_COLORS.OK,
+              borderRadius: 3
+            },
+            {
+              label: 'Pendente',
+              data: sortedBuckets.map(b => periodMap[b].Pendente),
+              backgroundColor: STATUS_COLORS.Pendente,
+              borderRadius: 3
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } }
+          },
+          scales: {
+            x: { stacked: true, grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 45 } },
+            y: { stacked: true, grid: { color: '#e2e8f0' }, ticks: { font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 9. CRONOGRAMA VISUAL (GANTT INTERATIVO)
+    // =========================================================================
+    function populateGanttMaterialSelect() {
+      const sel = document.getElementById('gantt-material-select');
+      const prev = sel.value;
+      const materials = [...new Set(state.filteredData.map(r => r.Material).filter(Boolean))].sort();
+
+      sel.innerHTML = `<option value="__ALL__">Todos os Materiais (${materials.length} disponíveis)</option>` +
+        materials.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
+
+      if (materials.includes(prev)) sel.value = prev;
+    }
+
+    function renderGantt() {
+      const container = document.getElementById('gantt-container');
+      const legendEl = document.getElementById('gantt-legend');
+      const selectedMat = document.getElementById('gantt-material-select').value;
+      const limit = Number(document.getElementById('gantt-limit-select').value) || 30;
+      const colorBy = state.ganttColorBy;
+
+      let rows = state.filteredData.filter(r => /^\d{4}-\d{2}-\d{2}$/.test(r.Inicio) && /^\d{4}-\d{2}-\d{2}$/.test(r.Termino));
+
+      if (selectedMat !== '__ALL__') {
+        rows = rows.filter(r => r.Material === selectedMat);
+      }
+
+      if (rows.length === 0) {
+        legendEl.innerHTML = '';
+        container.innerHTML = `<div class="p-10 text-center text-xs text-slate-500">Nenhuma atividade com datas válidas nos filtros selecionados.</div>`;
+        return;
+      }
+
+      // Group tasks by Material
+      const grouped = new Map();
+      rows.slice().sort((a, b) => a.Prio - b.Prio || a.Inicio.localeCompare(b.Inicio)).forEach(r => {
+        if (!grouped.has(r.Material)) grouped.set(r.Material, []);
+        grouped.get(r.Material).push(r);
+      });
+
+      const materialKeys = [...grouped.keys()].slice(0, limit);
+      const visibleTasks = materialKeys.flatMap(k => grouped.get(k));
+
+      // Compute timeline bounds
+      const timestamps = visibleTasks.flatMap(t => [
+        new Date(t.Inicio + 'T00:00:00').getTime(),
+        new Date(t.Termino + 'T23:59:59').getTime()
+      ]);
+      const minTs = Math.min(...timestamps);
+      const maxTs = Math.max(...timestamps);
+      const spanTs = Math.max(86400000, maxTs - minTs);
+
+      // Build color map
+      const colorMap = {};
+      if (colorBy === 'Condicao') {
+        Object.assign(colorMap, STATUS_COLORS);
+      } else {
+        const acts = [...new Set(visibleTasks.map(t => t.Atividade))].sort();
+        acts.forEach((a, i) => {
+          colorMap[a] = ACTIVITY_PALETTE[i % ACTIVITY_PALETTE.length];
+        });
+      }
+
+      legendEl.innerHTML = Object.entries(colorMap).map(([label, hex]) => `
+        <span class="inline-flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200 text-slate-700 font-medium">
+          <span class="w-2.5 h-2.5 rounded-full" style="background:${hex}"></span>
+          <span>${escapeHtml(label)}</span>
+        </span>
+      `).join('');
+
+      // Generate date ticks (6 markers)
+      const ticks = [];
+      for (let i = 0; i <= 5; i++) {
+        const ts = minTs + (spanTs * i) / 5;
+        const dStr = new Date(ts).toISOString().slice(0, 10);
+        ticks.push({ pct: (i * 20), label: formatDateBR(dStr) });
+      }
+
+      let html = `
+        <div class="min-w-[820px]">
+          <div class="grid grid-cols-12 bg-slate-100 border-b border-slate-200 text-[11px] font-bold text-slate-600 uppercase">
+            <div class="col-span-4 px-4 py-2.5 border-r border-slate-200">Material / Descrição</div>
+            <div class="col-span-8 relative py-2.5 px-3 flex justify-between">
+              ${ticks.map(t => `<span>${t.label}</span>`).join('')}
+            </div>
+          </div>
+          <div class="divide-y divide-slate-200">
+      `;
+
+      materialKeys.forEach(mat => {
+        const tasks = grouped.get(mat);
+        const first = tasks[0];
+        const barsHtml = tasks.map(t => {
+          const startTs = new Date(t.Inicio + 'T00:00:00').getTime();
+          const endTs = new Date(t.Termino + 'T23:59:59').getTime();
+          const leftPct = Math.max(0, ((startTs - minTs) / spanTs) * 100);
+          const widthPct = Math.max(1.2, ((endTs - startTs) / spanTs) * 100);
+          const bg = colorMap[t[colorBy]] || '#0d9488';
+          const tooltip = `${t.Atividade} | ${t.Responsaveis} | ${formatDateBR(t.Inicio)} → ${formatDateBR(t.Termino)} (${t['Duracao (Dias)']}d) | ${t.Condicao}`;
+
+          return `
+            <div class="relative h-5 my-0.5 flex items-center group">
+              <div class="h-4 rounded-md shadow-xs text-[10px] text-white font-semibold px-1.5 flex items-center overflow-hidden whitespace-nowrap transition-transform hover:scale-y-110 cursor-pointer"
+                   style="margin-left:${leftPct.toFixed(2)}%; width:${widthPct.toFixed(2)}%; background-color:${bg};"
+                   title="${escapeHtml(tooltip)}">
+                ${widthPct > 10 ? escapeHtml(t.Atividade) : ''}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        html += `
+          <div class="grid grid-cols-12 hover:bg-slate-50/80 transition items-center">
+            <div class="col-span-4 px-4 py-2.5 border-r border-slate-200">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-slate-800 truncate" title="${escapeHtml(mat)}">${escapeHtml(mat)}</span>
+                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 shrink-0">Prio ${first.Prio}</span>
+              </div>
+              <div class="text-[11px] text-slate-500 truncate mt-0.5" title="${escapeHtml(first.Item)}">${escapeHtml(first.Item)}</div>
+            </div>
+            <div class="col-span-8 px-3 py-2 relative">
+              ${barsHtml}
+            </div>
+          </div>
+        `;
+      });
+
+      html += `</div></div>`;
+      container.innerHTML = html;
+    }
+
+    // =========================================================================
+    // 10. TABELA PAGINADA, ORDENAÇÃO E EDIÇÃO INLINE
+    // =========================================================================
+    function renderTable() {
+      const tbody = document.getElementById('table-body');
+      const col = state.sortCol;
+      const dir = state.sortDir === 'asc' ? 1 : -1;
+
+      const sorted = state.filteredData.slice().sort((a, b) => {
+        const va = a[col];
+        const vb = b[col];
+        if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dir;
+        return String(va ?? '').localeCompare(String(vb ?? ''), 'pt-BR') * dir;
+      });
+
+      const total = sorted.length;
+      const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
+      if (state.currentPage > totalPages) state.currentPage = totalPages;
+
+      const startIdx = (state.currentPage - 1) * state.pageSize;
+      const endIdx = Math.min(startIdx + state.pageSize, total);
+      const pageRows = sorted.slice(startIdx, endIdx);
+
+      document.getElementById('page-info-range').textContent = total === 0 ? '0–0' : `${startIdx + 1}–${endIdx}`;
+      document.getElementById('page-info-total').textContent = total.toLocaleString('pt-BR');
+      document.getElementById('page-indicator').textContent = `Página ${state.currentPage} de ${totalPages}`;
+      document.getElementById('btn-prev-page').disabled = state.currentPage <= 1;
+      document.getElementById('btn-next-page').disabled = state.currentPage >= totalPages;
+
+      if (pageRows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="14" class="px-4 py-8 text-center text-slate-500">Nenhum registro encontrado para os filtros aplicados.</td></tr>`;
+        return;
+      }
+
+      let lastRenderedPrio = null;
+      const rowsHtml = [];
+
+      pageRows.forEach(r => {
+        if (state.tableViewMode === 'grouped' && r.Prio !== lastRenderedPrio) {
+          lastRenderedPrio = r.Prio;
+          const groupTasks = state.filteredData.filter(x => x.Prio === r.Prio);
+          rowsHtml.push(`
+            <tr class="bg-slate-800 text-white">
+              <td colspan="14" class="px-3.5 py-2">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5">
+                    <span class="px-2 py-0.5 rounded bg-brand-500 text-white font-bold text-[11px]">GRUPO PRIO #${r.Prio}</span>
+                    <span class="font-bold text-xs">${escapeHtml(r.Material)}</span>
+                    <span class="text-slate-300 text-[11px] truncate max-w-md">${escapeHtml(r.Item)}</span>
+                    <span class="text-slate-400 text-[11px]">(${groupTasks.length} etapas)</span>
+                  </div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] text-slate-300">Mover grupo p/:</span>
+                    <input type="number" min="1" value="${r.Prio}" data-table-group-prio-input="${r.Prio}"
+                           class="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-slate-600 text-white text-center font-bold text-xs" />
+                    <button type="button" data-table-apply-group-prio="${r.Prio}"
+                            class="px-2 py-0.5 rounded bg-brand-600 hover:bg-brand-500 text-white text-[11px] font-semibold cursor-pointer">OK</button>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          `);
+        }
+
+        const condStyle = r.Condicao === 'ATRASO'
+          ? 'bg-red-50 text-red-700 border-red-300'
+          : r.Condicao === 'OK'
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+          : 'bg-slate-100 text-slate-700 border-slate-300';
+
+        rowsHtml.push(`
+          <tr class="hover:bg-slate-50/90 transition">
+            <td class="px-3 py-2 font-mono text-slate-600 whitespace-nowrap">${r.ID}</td>
+            <td class="px-3 py-2 font-semibold text-slate-700 whitespace-nowrap">
+              <input type="number" min="1" value="${r.Prio}"
+                     data-edit-uid="${r._uid}" data-edit-field="Prio"
+                     class="w-14 px-1.5 py-1 text-center border border-slate-300 rounded-lg text-xs font-bold text-slate-900 focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+            </td>
+            <td class="px-3 py-2 font-semibold text-slate-900 whitespace-nowrap">${escapeHtml(r.Material)}</td>
+            <td class="px-3 py-2 text-slate-600 max-w-[220px] truncate" title="${escapeHtml(r.Item)}">${escapeHtml(r.Item)}</td>
+            <td class="px-3 py-2 text-right font-medium text-slate-800 whitespace-nowrap">${r.Qtd}</td>
+            <td class="px-3 py-2 text-slate-700 whitespace-nowrap">${escapeHtml(r.Atividade)}</td>
+            <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(r.Responsaveis)}</td>
+            <td class="px-3 py-2 text-center whitespace-nowrap">
+              <div class="inline-flex items-center gap-1">
+                <input type="number" min="0" max="100" value="${r['Progresso (%)']}"
+                       data-edit-uid="${r._uid}" data-edit-field="Progresso (%)"
+                       class="w-14 px-1.5 py-1 text-center border border-slate-300 rounded-lg text-xs font-semibold focus:ring-2 focus:ring-brand-500 focus:outline-none" />
+                <span class="text-slate-400">%</span>
+              </div>
+            </td>
+            <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${formatDateBR(r.Inicio)}</td>
+            <td class="px-3 py-2 text-right text-slate-600 whitespace-nowrap">${r['Duracao (Dias)']}</td>
+            <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${formatDateBR(r.Termino)}</td>
+            <td class="px-3 py-2 text-slate-600 whitespace-nowrap">${escapeHtml(r.Contrato)}</td>
+            <td class="px-3 py-2 text-slate-500 max-w-[180px] truncate" title="${escapeHtml(r.Obs)}">${escapeHtml(r.Obs)}</td>
+            <td class="px-3 py-2 text-center whitespace-nowrap">
+              <select data-edit-uid="${r._uid}" data-edit-field="Condicao"
+                      class="px-2 py-1 rounded-lg border text-xs font-bold cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500 ${condStyle}">
+                <option value="ATRASO" ${r.Condicao === 'ATRASO' ? 'selected' : ''}>ATRASO</option>
+                <option value="OK" ${r.Condicao === 'OK' ? 'selected' : ''}>OK</option>
+                <option value="Pendente" ${r.Condicao === 'Pendente' ? 'selected' : ''}>Pendente</option>
+              </select>
+            </td>
+          </tr>
+        `);
+      });
+
+      tbody.innerHTML = rowsHtml.join('');
+    }
+
+    // =========================================================================
+    // 10B. MODAL DE ADICIONAR NOVO PRODUTO / ORDEM
+    // =========================================================================
+    function openNewProductModal() {
+      const modal = document.getElementById('new-product-modal');
+      const maxPrio = state.rawData.reduce((m, r) => Math.max(m, Number(r.Prio) || 0), 0);
+      const nextPrio = maxPrio + 1;
+
+      document.querySelector('input[name="np-mode"][value="new"]').checked = true;
+      document.getElementById('np-existing-group-wrapper').classList.add('hidden');
+      document.getElementById('np-prio').value = nextPrio;
+      document.getElementById('np-prio').readOnly = false;
+      document.getElementById('np-material').value = '';
+      document.getElementById('np-item').value = '';
+      document.getElementById('np-qtd').value = 1;
+      document.getElementById('np-condicao').value = 'Pendente';
+      document.getElementById('np-contrato').value = '';
+      document.getElementById('np-obs').value = '';
+      document.getElementById('np-inicio').value = new Date().toISOString().slice(0, 10);
+
+      // Populate existing groups dropdown
+      const existingSel = document.getElementById('np-existing-prio-select');
+      const prioGroups = new Map();
+      state.rawData.forEach(r => {
+        const p = Number(r.Prio) || 0;
+        if (!prioGroups.has(p)) prioGroups.set(p, r);
+      });
+      const sortedExisting = [...prioGroups.keys()].sort((a, b) => a - b);
+      existingSel.innerHTML = sortedExisting.map(p => {
+        const sample = prioGroups.get(p);
+        return `<option value="${p}">Prio #${p} — ${escapeHtml(sample.Material)} (${escapeHtml(sample.Item.slice(0, 35))})</option>`;
+      }).join('');
+
+      renderNewProductStagesTable();
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeNewProductModal() {
+      const modal = document.getElementById('new-product-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function renderNewProductStagesTable() {
+      const tbody = document.getElementById('np-stages-tbody');
+      tbody.innerHTML = DEFAULT_ROUTING_STAGES.map((st, idx) => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2 text-center">
+            <input type="checkbox" data-np-stage-check="${idx}" ${st.checked ? 'checked' : ''} class="rounded text-emerald-600 focus:ring-emerald-500 border-slate-300 cursor-pointer" />
+          </td>
+          <td class="px-3 py-2 font-semibold text-slate-800">${escapeHtml(st.atividade)}</td>
+          <td class="px-3 py-2">
+            <input type="text" data-np-stage-resp="${idx}" value="${escapeHtml(st.responsaveis)}"
+                   class="w-full px-2 py-1 bg-slate-50 border border-slate-300 rounded-lg text-xs text-slate-800 focus:bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none" />
+          </td>
+          <td class="px-3 py-2 text-center">
+            <input type="number" min="0" max="365" data-np-stage-dur="${idx}" value="${st.duracao}"
+                   class="w-16 px-2 py-1 text-center bg-slate-50 border border-slate-300 rounded-lg text-xs font-semibold text-slate-900 focus:bg-white focus:ring-1 focus:ring-emerald-500 focus:outline-none" />
+          </td>
+          <td class="px-3 py-2 text-right font-mono text-[11px] text-slate-500" id="np-stage-preview-${idx}">-</td>
+        </tr>
+      `).join('');
+      recalcNewProductStagePreviews();
+    }
+
+    function recalcNewProductStagePreviews() {
+      const baseStart = document.getElementById('np-inicio').value || new Date().toISOString().slice(0, 10);
+      let cursorDate = baseStart;
+      let selectedCount = 0;
+
+      DEFAULT_ROUTING_STAGES.forEach((_, idx) => {
+        const chk = document.querySelector(`[data-np-stage-check="${idx}"]`);
+        const durInput = document.querySelector(`[data-np-stage-dur="${idx}"]`);
+        const prevCell = document.getElementById(`np-stage-preview-${idx}`);
+        if (!chk || !durInput || !prevCell) return;
+
+        if (!chk.checked) {
+          prevCell.textContent = 'Ignorada';
+          prevCell.classList.add('text-slate-300');
+          return;
+        }
+
+        selectedCount++;
+        prevCell.classList.remove('text-slate-300');
+        const dur = Math.max(0, Number(durInput.value) || 0);
+        const start = cursorDate;
+        const end = addDaysToISO(start, dur);
+        prevCell.textContent = `${formatDateBR(start)} → ${formatDateBR(end)}`;
+        cursorDate = end;
+      });
+
+      document.getElementById('np-summary-badge').textContent = `${selectedCount} etapa(s) selecionada(s)`;
+    }
+
+    function handleCreateNewProduct(e) {
+      e.preventDefault();
+      const prio = Number(document.getElementById('np-prio').value) || 1;
+      const material = document.getElementById('np-material').value.trim();
+      const item = document.getElementById('np-item').value.trim();
+      const qtd = Math.max(1, Number(document.getElementById('np-qtd').value) || 1);
+      const condicao = document.getElementById('np-condicao').value;
+      const baseStart = document.getElementById('np-inicio').value || new Date().toISOString().slice(0, 10);
+      const contrato = document.getElementById('np-contrato').value.trim();
+      const obs = document.getElementById('np-obs').value.trim();
+
+      if (!material || !item) {
+        showToast('Preencha o Código do Material e a Descrição do Item.', 'error');
+        return;
+      }
+
+      const selectedStages = [];
+      DEFAULT_ROUTING_STAGES.forEach((st, idx) => {
+        const chk = document.querySelector(`[data-np-stage-check="${idx}"]`);
+        if (chk && chk.checked) {
+          const resp = document.querySelector(`[data-np-stage-resp="${idx}"]`).value.trim() || 'Não atribuído';
+          const dur = Math.max(0, Number(document.querySelector(`[data-np-stage-dur="${idx}"]`).value) || 0);
+          selectedStages.push({ atividade: st.atividade, responsaveis: resp, duracao: dur });
+        }
+      });
+
+      if (selectedStages.length === 0) {
+        showToast('Selecione pelo menos uma etapa de produção.', 'error');
+        return;
+      }
+
+      let nextId = state.rawData.reduce((m, r) => Math.max(m, Number(r.ID) || 0), 0) + 1;
+      let nextUid = state.rawData.reduce((m, r) => Math.max(m, Number(r._uid) || 0), 0) + 1;
+      let cursorDate = baseStart;
+
+      const createdRecords = selectedStages.map(st => {
+        const start = cursorDate;
+        const end = addDaysToISO(start, st.duracao);
+        cursorDate = end;
+
+        const rec = normalizeRecord({
+          _uid: nextUid++,
+          'ID': nextId++,
+          'Prio': prio,
+          'Material': material,
+          'Item': item,
+          'Qtd': qtd,
+          'Atividade': st.atividade,
+          'Responsaveis': st.responsaveis,
+          'Progresso (%)': condicao === 'OK' ? 100 : 0,
+          'Inicio': start,
+          'Duracao (Dias)': st.duracao,
+          'Termino': end,
+          'Contrato': contrato,
+          'Obs': obs,
+          'Condicao': condicao
+        }, nextUid);
+        return rec;
+      });
+
+      state.rawData.push(...createdRecords);
+      state.expandedPrioGroups.add(prio);
+
+      // Update filter options so new activities/responsibles/prios are included
+      const allConds = [...new Set(state.rawData.map(r => r.Condicao))];
+      const allActs = [...new Set(state.rawData.map(r => r.Atividade))];
+      const allResps = [...new Set(state.rawData.map(r => r.Responsaveis))];
+      state.filters.condicao = new Set([...state.filters.condicao, ...allConds]);
+      state.filters.atividade = new Set([...state.filters.atividade, ...allActs]);
+      state.filters.responsaveis = new Set([...state.filters.responsaveis, ...allResps]);
+
+      if (prio < state.filters.prioMin) {
+        state.filters.prioMin = prio;
+        document.getElementById('filter-prio-min').value = prio;
+      }
+      if (prio > state.filters.prioMax) {
+        state.filters.prioMax = prio;
+        document.getElementById('filter-prio-max').value = prio;
+      }
+      if (state.filters.dateEnd && cursorDate > state.filters.dateEnd) {
+        state.filters.dateEnd = cursorDate;
+        document.getElementById('filter-date-end').value = cursorDate;
+      }
+      if (state.filters.dateStart && baseStart < state.filters.dateStart) {
+        state.filters.dateStart = baseStart;
+        document.getElementById('filter-date-start').value = baseStart;
+      }
+
+      rebuildFilterOptions(false);
+      applyFiltersAndRender(false);
+      closeNewProductModal();
+      showToast(`Produto "${material}" criado no Grupo Prio #${prio} (${createdRecords.length} etapas)!`);
+    }
+
+    // =========================================================================
+    // 11. IMPORTAÇÃO CSV (PAPAPARSE) E EXPORTAÇÃO (CSV / EXCEL)
+    // =========================================================================
+    function handleCsvImport() {
+      const fileInput = document.getElementById('csv-file-input');
+      const file = fileInput.files[0];
+      if (!file) {
+        showToast('Selecione um arquivo .csv antes de continuar.', 'error');
+        return;
+      }
+      const mode = document.querySelector('input[name="import-mode"]:checked').value;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const buffer = e.target.result;
+        let text = new TextDecoder('utf-8').decode(buffer);
+        // Fallback ISO-8859-1 if replacement chars appear
+        if (text.includes('\uFFFD')) {
+          text = new TextDecoder('iso-8859-1').decode(buffer);
+        }
+
+        const firstLine = text.split(/\r?\n/)[0] || '';
+        const delimiter = (firstLine.split(';').length >= firstLine.split(',').length) ? ';' : ',';
+
+        Papa.parse(text, {
+          header: true,
+          delimiter: delimiter,
+          skipEmptyLines: true,
+          complete: function(results) {
+            if (!results.data || results.data.length === 0) {
+              showToast('O arquivo CSV está vazio ou inválido.', 'error');
+              return;
+            }
+            const startUid = mode === 'append' ? state.rawData.length + 1 : 1;
+            const parsedRecords = results.data.map((row, idx) => normalizeRecord(row, startUid + idx));
+
+            if (mode === 'append') {
+              state.rawData = state.rawData.concat(parsedRecords);
+              state.sourceName = `${state.sourceName} + ${file.name}`;
+            } else {
+              state.rawData = parsedRecords;
+              state.sourceName = file.name;
+            }
+
+            rebuildFilterOptions(true);
+            applyFiltersAndRender(true);
+            closeImportModal();
+            showToast(`${parsedRecords.length} registros importados com sucesso!`);
+          },
+          error: function(err) {
+            showToast(`Erro ao processar CSV: ${err.message}`, 'error');
+          }
+        });
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function getCleanExportRows() {
+      return state.filteredData.map(r => ({
+        'ID': r.ID,
+        'Prio': r.Prio,
+        'Material': r.Material,
+        'Item': r.Item,
+        'Qtd': r.Qtd,
+        'Atividade': r.Atividade,
+        'Responsaveis': r.Responsaveis,
+        'Progresso (%)': r['Progresso (%)'],
+        'Inicio': r.Inicio,
+        'Duracao (Dias)': r['Duracao (Dias)'],
+        'Termino': r.Termino,
+        'Contrato': r.Contrato,
+        'Obs': r.Obs,
+        'Condicao': r.Condicao
+      }));
+    }
+
+    function exportToCSV() {
+      const rows = getCleanExportRows();
+      if (rows.length === 0) {
+        showToast('Não há dados filtrados para exportar.', 'error');
+        return;
+      }
+      const csv = Papa.unparse(rows, { delimiter: ';' });
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `cronograma_producao_export_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast(`CSV exportado (${rows.length} registros)!`);
+    }
+
+    function exportToExcel() {
+      const rows = getCleanExportRows();
+      if (rows.length === 0) {
+        showToast('Não há dados filtrados para exportar.', 'error');
+        return;
+      }
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Cronograma');
+      XLSX.writeFile(wb, `cronograma_producao_export_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      showToast(`Excel (.xlsx) exportado (${rows.length} registros)!`);
+    }
+
+    // =========================================================================
+    // 12. EVENT LISTENERS & INICIALIZAÇÃO
+    // =========================================================================
+    function openImportModal() {
+      const modal = document.getElementById('import-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeImportModal() {
+      const modal = document.getElementById('import-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+      document.getElementById('csv-file-input').value = '';
+      document.getElementById('csv-file-label').textContent = 'Clique para escolher um arquivo CSV';
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      lucide.createIcons();
+
+      // Load initial dataset
+      state.rawData = decodeInitialData(window.INITIAL_DATA);
+      rebuildFilterOptions(true);
+      applyFiltersAndRender(true);
+
+      // Sidebar mobile toggle
+      const sidebar = document.getElementById('sidebar-filters');
+      const backdrop = document.getElementById('sidebar-backdrop');
+      document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
+        sidebar.classList.remove('-translate-x-full');
+        backdrop.classList.remove('hidden');
+      });
+      const closeSidebar = () => {
+        sidebar.classList.add('-translate-x-full');
+        backdrop.classList.add('hidden');
+      };
+      document.getElementById('btn-close-sidebar').addEventListener('click', closeSidebar);
+      backdrop.addEventListener('click', closeSidebar);
+
+      // Search & range inputs
+      document.getElementById('filter-search').addEventListener('input', (e) => {
+        state.filters.search = e.target.value;
+        applyFiltersAndRender(true);
+      });
+      document.getElementById('filter-prio-min').addEventListener('change', (e) => {
+        state.filters.prioMin = Number(e.target.value) || 0;
+        applyFiltersAndRender(true);
+      });
+      document.getElementById('filter-prio-max').addEventListener('change', (e) => {
+        state.filters.prioMax = Number(e.target.value) || 999999;
+        applyFiltersAndRender(true);
+      });
+      document.getElementById('filter-date-start').addEventListener('change', (e) => {
+        state.filters.dateStart = e.target.value;
+        applyFiltersAndRender(true);
+      });
+      document.getElementById('filter-date-end').addEventListener('change', (e) => {
+        state.filters.dateEnd = e.target.value;
+        applyFiltersAndRender(true);
+      });
+
+      // Checkbox delegation
+      sidebar.addEventListener('change', (e) => {
+        const group = e.target.dataset.filterGroup;
+        if (!group) return;
+        const val = e.target.value;
+        if (e.target.checked) {
+          state.filters[group].add(val);
+        } else {
+          state.filters[group].delete(val);
+        }
+        applyFiltersAndRender(true);
+      });
+
+      // Select all / Clear all buttons
+      sidebar.addEventListener('click', (e) => {
+        if (e.target.dataset.selectAll) {
+          const g = e.target.dataset.selectAll;
+          const field = g === 'condicao' ? 'Condicao' : g === 'atividade' ? 'Atividade' : 'Responsaveis';
+          state.filters[g] = new Set(state.rawData.map(r => r[field]));
+          rebuildFilterOptions(false);
+          applyFiltersAndRender(true);
+        }
+        if (e.target.dataset.clearAll) {
+          const g = e.target.dataset.clearAll;
+          state.filters[g].clear();
+          rebuildFilterOptions(false);
+          applyFiltersAndRender(true);
+        }
+      });
+
+      // Reset Filters
+      document.getElementById('btn-reset-filters').addEventListener('click', () => {
+        rebuildFilterOptions(true);
+        applyFiltersAndRender(true);
+        showToast('Filtros restaurados para o padrão.', 'info');
+      });
+
+      // Restore Default Base
+      document.getElementById('btn-restore-default').addEventListener('click', () => {
+        state.rawData = decodeInitialData(window.INITIAL_DATA);
+        state.sourceName = 'cronograma_producao_2026-11-18 (1).csv';
+        rebuildFilterOptions(true);
+        applyFiltersAndRender(true);
+        showToast('Base original restaurada (693 registros).', 'info');
+      });
+
+      // Tabs switching
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = btn.dataset.tab;
+          state.activeTab = target;
+
+          document.querySelectorAll('.tab-btn').forEach(b => {
+            b.classList.remove('border-brand-600', 'text-brand-700', 'font-semibold');
+            b.classList.add('border-transparent', 'text-slate-600', 'font-medium');
+          });
+          btn.classList.add('border-brand-600', 'text-brand-700', 'font-semibold');
+          btn.classList.remove('border-transparent', 'text-slate-600', 'font-medium');
+
+          document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.add('hidden'));
+          document.getElementById(`tab-${target}`).classList.remove('hidden');
+
+          if (target === 'gantt') renderGantt();
+          if (target === 'prioridades') renderPriorityGroups();
+        });
+      });
+
+      // Priority Tab Controls
+      document.getElementById('btn-prio-sort-toggle').addEventListener('click', () => {
+        state.prioSortDir = state.prioSortDir === 'asc' ? 'desc' : 'asc';
+        document.getElementById('prio-sort-label').textContent = state.prioSortDir === 'asc'
+          ? 'Ordem: Crescente (1 → N)'
+          : 'Ordem: Decrescente (N → 1)';
+        renderPriorityGroups();
+      });
+
+      document.getElementById('btn-prio-expand-all').addEventListener('click', () => {
+        state.filteredData.forEach(r => state.expandedPrioGroups.add(Number(r.Prio) || 0));
+        renderPriorityGroups();
+      });
+
+      document.getElementById('btn-prio-collapse-all').addEventListener('click', () => {
+        state.expandedPrioGroups.clear();
+        renderPriorityGroups();
+      });
+
+      document.getElementById('btn-prio-normalize-seq').addEventListener('click', normalizePrioritySequence);
+
+      document.getElementById('priority-groups-container').addEventListener('click', (e) => {
+        const toggleBtn = e.target.closest('[data-toggle-prio-group]');
+        if (toggleBtn) {
+          const p = Number(toggleBtn.dataset.togglePrioGroup);
+          if (state.expandedPrioGroups.has(p)) state.expandedPrioGroups.delete(p);
+          else state.expandedPrioGroups.add(p);
+          renderPriorityGroups();
+          return;
+        }
+
+        const swapBtn = e.target.closest('[data-swap-prio]');
+        if (swapBtn && !swapBtn.disabled) {
+          const pA = Number(swapBtn.dataset.swapPrio);
+          const pB = Number(swapBtn.dataset.swapTarget);
+          if (pA && pB) swapPriorityGroups(pA, pB);
+          return;
+        }
+
+        const applyBtn = e.target.closest('[data-apply-group-prio]');
+        if (applyBtn) {
+          const oldP = Number(applyBtn.dataset.applyGroupPrio);
+          const inp = document.getElementById(`input-group-prio-${oldP}`);
+          if (inp) changeEntirePriorityGroup(oldP, inp.value);
+        }
+      });
+
+      document.getElementById('priority-groups-container').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target.dataset.groupPrioInput) {
+          e.preventDefault();
+          const oldP = Number(e.target.dataset.groupPrioInput);
+          changeEntirePriorityGroup(oldP, e.target.value);
+        }
+      });
+
+      document.getElementById('priority-groups-container').addEventListener('change', (e) => {
+        // Move individual task to another priority group
+        if (e.target.dataset.moveSingleUid) {
+          const uid = Number(e.target.dataset.moveSingleUid);
+          const newP = Number(e.target.value);
+          const rec = state.rawData.find(r => r._uid === uid);
+          if (rec && newP >= 1 && rec.Prio !== newP) {
+            const oldP = rec.Prio;
+            rec.Prio = newP;
+            state.expandedPrioGroups.add(newP);
+            applyFiltersAndRender(false);
+            showToast(`Tarefa #${rec.ID} movida de Prio #${oldP} para Prio #${newP}!`, 'info');
+          }
+          return;
+        }
+
+        // Edit task progress or condition inside priority group accordion
+        if (e.target.dataset.groupTaskUid) {
+          const uid = Number(e.target.dataset.groupTaskUid);
+          const field = e.target.dataset.groupTaskField;
+          const rec = state.rawData.find(r => r._uid === uid);
+          if (!rec) return;
+          if (field === 'Progresso (%)') {
+            rec['Progresso (%)'] = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+          } else if (field === 'Condicao') {
+            rec.Condicao = e.target.value;
+            state.filters.condicao.add(e.target.value);
+            rebuildFilterOptions(false);
+          }
+          applyFiltersAndRender(false);
+          showToast(`Tarefa #${rec.ID} atualizada!`, 'info');
+        }
+      });
+
+      // Time chart grouping
+      document.getElementById('chart-tempo-agrupamento').addEventListener('change', updateDashboardCharts);
+
+      // Gantt controls
+      document.getElementById('gantt-material-select').addEventListener('change', renderGantt);
+      document.getElementById('gantt-limit-select').addEventListener('change', renderGantt);
+      document.querySelectorAll('.gantt-color-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.ganttColorBy = btn.dataset.ganttColor;
+          document.querySelectorAll('.gantt-color-btn').forEach(b => {
+            b.classList.remove('bg-brand-600', 'text-white');
+            b.classList.add('text-slate-600');
+          });
+          btn.classList.add('bg-brand-600', 'text-white');
+          btn.classList.remove('text-slate-600');
+          renderGantt();
+        });
+      });
+
+      // Table sorting
+      document.querySelectorAll('.sort-th').forEach(th => {
+        th.addEventListener('click', () => {
+          const col = th.dataset.sort;
+          if (state.sortCol === col) {
+            state.sortDir = state.sortDir === 'asc' ? 'desc' : 'asc';
+          } else {
+            state.sortCol = col;
+            state.sortDir = 'asc';
+          }
+          renderTable();
+        });
+      });
+
+      // Table pagination
+      document.getElementById('table-page-size').addEventListener('change', (e) => {
+        state.pageSize = Number(e.target.value);
+        state.currentPage = 1;
+        renderTable();
+      });
+      document.getElementById('btn-prev-page').addEventListener('click', () => {
+        if (state.currentPage > 1) {
+          state.currentPage--;
+          renderTable();
+        }
+      });
+      document.getElementById('btn-next-page').addEventListener('click', () => {
+        state.currentPage++;
+        renderTable();
+      });
+
+      // Inline editing in table
+      document.getElementById('table-body').addEventListener('change', (e) => {
+        const uid = Number(e.target.dataset.editUid);
+        const field = e.target.dataset.editField;
+        if (!uid || !field) return;
+
+        const record = state.rawData.find(r => r._uid === uid);
+        if (!record) return;
+
+        if (field === 'Prio') {
+          const val = Math.max(1, Number(e.target.value) || 1);
+          record.Prio = val;
+          e.target.value = val;
+        } else if (field === 'Progresso (%)') {
+          const val = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+          record['Progresso (%)'] = val;
+          e.target.value = val;
+        } else if (field === 'Condicao') {
+          record.Condicao = e.target.value;
+          // Ensure the newly selected condition remains visible in filter
+          state.filters.condicao.add(e.target.value);
+          rebuildFilterOptions(false);
+        }
+
+        applyFiltersAndRender(false);
+        showToast(`Registro #${record.ID} atualizado!`, 'info');
+      });
+
+      // Table grouped view controls
+      document.querySelectorAll('.table-view-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.tableViewMode = btn.dataset.tableView;
+          document.querySelectorAll('.table-view-btn').forEach(b => {
+            b.classList.remove('bg-brand-600', 'text-white');
+            b.classList.add('text-slate-600');
+          });
+          btn.classList.add('bg-brand-600', 'text-white');
+          btn.classList.remove('text-slate-600');
+          if (state.tableViewMode === 'grouped') {
+            state.sortCol = 'Prio';
+            state.sortDir = 'asc';
+          }
+          renderTable();
+        });
+      });
+
+      document.getElementById('table-body').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-table-apply-group-prio]');
+        if (btn) {
+          const oldP = Number(btn.dataset.tableApplyGroupPrio);
+          const inp = document.querySelector(`[data-table-group-prio-input="${oldP}"]`);
+          if (inp) changeEntirePriorityGroup(oldP, inp.value);
+        }
+      });
+
+      // New Product Modal Events
+      document.getElementById('btn-open-new-product').addEventListener('click', openNewProductModal);
+      document.getElementById('btn-open-new-product-tab').addEventListener('click', openNewProductModal);
+      document.getElementById('btn-close-new-product').addEventListener('click', closeNewProductModal);
+      document.getElementById('btn-cancel-new-product').addEventListener('click', closeNewProductModal);
+      document.getElementById('new-product-form').addEventListener('submit', handleCreateNewProduct);
+
+      document.querySelectorAll('input[name="np-mode"]').forEach(radio => {
+        radio.addEventListener('change', (e) => {
+          const isExisting = e.target.value === 'existing';
+          const wrapper = document.getElementById('np-existing-group-wrapper');
+          const prioInp = document.getElementById('np-prio');
+          if (isExisting) {
+            wrapper.classList.remove('hidden');
+            const selVal = document.getElementById('np-existing-prio-select').value;
+            if (selVal) {
+              prioInp.value = selVal;
+              const sample = state.rawData.find(r => Number(r.Prio) === Number(selVal));
+              if (sample) {
+                document.getElementById('np-material').value = sample.Material;
+                document.getElementById('np-item').value = sample.Item;
+                document.getElementById('np-qtd').value = sample.Qtd;
+                document.getElementById('np-contrato').value = sample.Contrato;
+                document.getElementById('np-obs').value = sample.Obs;
+              }
+            }
+          } else {
+            wrapper.classList.add('hidden');
+            const maxP = state.rawData.reduce((m, r) => Math.max(m, Number(r.Prio) || 0), 0);
+            prioInp.value = maxP + 1;
+          }
+        });
+      });
+
+      document.getElementById('np-existing-prio-select').addEventListener('change', (e) => {
+        const p = Number(e.target.value);
+        document.getElementById('np-prio').value = p;
+        const sample = state.rawData.find(r => Number(r.Prio) === p);
+        if (sample) {
+          document.getElementById('np-material').value = sample.Material;
+          document.getElementById('np-item').value = sample.Item;
+          document.getElementById('np-qtd').value = sample.Qtd;
+          document.getElementById('np-contrato').value = sample.Contrato;
+          document.getElementById('np-obs').value = sample.Obs;
+        }
+      });
+
+      document.getElementById('np-inicio').addEventListener('change', recalcNewProductStagePreviews);
+      document.getElementById('np-stages-tbody').addEventListener('input', recalcNewProductStagePreviews);
+      document.getElementById('np-stages-tbody').addEventListener('change', recalcNewProductStagePreviews);
+
+      document.getElementById('btn-np-select-all-stages').addEventListener('click', () => {
+        document.querySelectorAll('[data-np-stage-check]').forEach(c => c.checked = true);
+        recalcNewProductStagePreviews();
+      });
+      document.getElementById('btn-np-clear-stages').addEventListener('click', () => {
+        document.querySelectorAll('[data-np-stage-check]').forEach(c => c.checked = false);
+        recalcNewProductStagePreviews();
+      });
+
+      // Import modal events
+      document.getElementById('btn-open-import').addEventListener('click', openImportModal);
+      document.getElementById('btn-close-import').addEventListener('click', closeImportModal);
+      document.getElementById('btn-cancel-import').addEventListener('click', closeImportModal);
+      document.getElementById('csv-file-input').addEventListener('change', (e) => {
+        const f = e.target.files[0];
+        document.getElementById('csv-file-label').textContent = f ? f.name : 'Clique para escolher um arquivo CSV';
+      });
+      document.getElementById('btn-confirm-import').addEventListener('click', handleCsvImport);
+
+      // Export buttons
+      document.getElementById('btn-export-csv-top').addEventListener('click', exportToCSV);
+      document.getElementById('btn-export-csv-table').addEventListener('click', exportToCSV);
+      document.getElementById('btn-export-xlsx-top').addEventListener('click', exportToExcel);
+      document.getElementById('btn-export-xlsx-table').addEventListener('click', exportToExcel);
+    });
+  </script>
+</body>
+</html>
